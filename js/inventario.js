@@ -1499,6 +1499,35 @@ NASCAR.Inventario = (function () {
         'en <b>📦 Stock</b> o cuéntalos una primera vez: a partir de ahí la cadena se arma sola.</p></div>';
     }
 
+    /* (64) Los traslados del periodo del cruce, con nota: de dónde salió o
+       a dónde fue, y cuánto. Ya están sumados en EN; esto dice por qué. */
+    const desdeExcl = cruce.hayCierreAnterior && cruce.cierreAnterior.fechaCierre
+      ? cruce.cierreAnterior.fechaCierre : restarDias(fecha, 1);
+    const traslados = S.getEntradas({ sucursalId: sucursalId, hasta: fecha }).filter(
+      (e) => e.trasladoId && e.fecha > desdeExcl && e.area === area
+    );
+    const trasladosDe = {};
+    traslados.forEach(function (e) {
+      (trasladosDe[e.codigo] = trasladosDe[e.codigo] || []).push(e);
+    });
+    function notaTraslado(e) {
+      return (e.cantidad < 0 ? '−' + Math.abs(e.cantidad) + ' a ' : '+' + e.cantidad + ' desde ') +
+        U.esc(e.trasladoOtraSede || 'otra sede');
+    }
+    if (traslados.length) {
+      veredicto +=
+        '<div class="caja-datos" style="border-color:var(--azul, #3b82f6)">' +
+        '<b>🔁 Traslados entre sedes en este cruce</b>' +
+        '<p class="mini" style="margin:4px 0 0">' +
+        traslados
+          .slice()
+          .sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : a.nombre.localeCompare(b.nombre)))
+          .map((e) => '<b>' + U.esc(e.nombre) + '</b>: ' + notaTraslado(e) +
+            ' <span class="tenue">(' + fechaCorta(e.fecha) + ', registró ' + U.esc(e.usuarioNombre || '—') + ')</span>')
+          .join('<br>') +
+        '</p><p class="mini tenue" style="margin:4px 0 0">Ya están en la columna EN: lo que salió resta y lo que llegó suma.</p></div>';
+    }
+
     $('#crVeredicto').innerHTML = veredicto;
 
     // --- Tarjetas de resumen
@@ -1522,7 +1551,12 @@ NASCAR.Inventario = (function () {
             ? '<span class="origen-in" title="Saldo inicial tomado del módulo Stock: este producto todavía no se ha contado en ningún cierre">◇</span>'
             : '') +
           '</td>' +
-          '<td class="col-num">' + (f.EN ? '+' + f.EN : '0') + '</td>' +
+          '<td class="col-num">' + (f.EN > 0 ? '+' + f.EN : f.EN < 0 ? '−' + Math.abs(f.EN) : '0') +
+          (trasladosDe[f.codigo]
+            ? '<br><span class="mini tenue nowrap" title="Traslado entre sedes (ya incluido en EN)">🔁 ' +
+              trasladosDe[f.codigo].map(notaTraslado).join(' · ') + '</span>'
+            : '') +
+          '</td>' +
           '<td class="col-num">' + f.Z + '</td>' +
           '<td class="col-num">' + (f.registrado ? f.SD : '—') + '</td>' +
           '<td class="col-num col-sldc">' + f.SLDC + '</td>' +
@@ -2089,9 +2123,16 @@ NASCAR.Inventario = (function () {
           '<td class="mini">' + U.esc(e.usuarioNombre || '—') +
           '<br><span class="tenue">' + U.hora(e.registrado) + '</span></td>' +
           '<td class="nowrap">' +
-          (editable.editable
-            ? (e.loteDespiece || e.trasladoId ? '' : '<button class="btn btn--fantasma btn--xs" data-editar-entrada="' + e.id + '">Editar</button> ') +
+          /* El retorno por anulación lo genera el sistema al anular la
+             factura: no se edita ni se elimina a mano (la base lo rechaza). */
+          (e.tipoEntrada === 'retorno_anulacion'
+            ? '<span class="badge badge--gris" title="La generó el sistema al anular la factura ' +
+              U.esc(e.factura || '') + ': no se edita ni se elimina">Automática</span>'
+            : editable.editable
+            ? (e.loteDespiece || e.trasladoId ? '' : '<button class="btn btn--fantasma btn--xs" data-editar-entrada="' + e.id + '" title="Corregir esta entrada">Editar</button> ') +
               '<button class="btn btn--fantasma btn--xs" data-borrar-entrada="' + e.id + '" ' +
+              'title="' + (e.trasladoId ? 'Eliminar el traslado (se deshace en las dos sedes)'
+                : e.loteDespiece ? 'Eliminar el despiece completo' : 'Eliminar esta entrada') + '" ' +
               'style="border-color:var(--rojo);color:var(--rojo-claro)">✕</button>'
             : '<span class="badge badge--gris" title="' + U.esc(editable.motivo) + '">Cerrada</span>') +
           '</td></tr>'
