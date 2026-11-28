@@ -5580,7 +5580,12 @@ NASCAR.Store = (function () {
     function devuelveEnEstaJornada(pedido, area) {
       const a = pedido.anulacion;
       if (!a) return false;
-      return (a.areasRetornadas || []).indexOf(area) >= 0;
+      if (Array.isArray(a.areasRetornadas)) return a.areasRetornadas.indexOf(area) >= 0;
+      /* Con base de datos la anulación no trae las áreas: si NO quedó
+         diferida (ninguna área tenía cierre), todo vuelve en su jornada,
+         como en la Z de la base. Si quedó diferida, sigue contando aquí y
+         la mercancía vuelve como entrada del día en que se anuló. */
+      return a.diferido === false;
     }
 
     const mapa = {};
