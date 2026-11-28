@@ -1395,6 +1395,8 @@ NASCAR.Remoto = (function () {
       despieces: c.conteo_despieces || [],
       observaciones: c.observacion || '',
       aplicadoAStock: !!c.aplicado_a_stock,
+      // (63) Lo vendido después de registrarlo va a la jornada siguiente (los de antes no cortan)
+      cortaVentas: c.corta_ventas === true,
       actualizado: c.actualizado_en,
       historial: historial,
     };

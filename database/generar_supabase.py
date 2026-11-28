@@ -146,6 +146,7 @@ PARTES = [
     ('60_grupos_de_cambio.sql',               'Grupos de cambio administrables desde Stock'),
     ('61_cuentas_semanales.sql',              'Cuentas semanales: base, retiros y cuadre de Nequi y demás'),
     ('62_numeracion_por_sede.sql',            'Numeración de facturas por sede (prefijo S2-00001)'),
+    ('63_ventas_despues_del_cierre.sql',      'Lo vendido después del cierre va a la jornada siguiente (inventario)'),
 ]
 
 CABECERA = '''/* ============================================================================

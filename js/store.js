@@ -4381,7 +4381,13 @@ NASCAR.Store = (function () {
     });
 
     Object.keys(areas).forEach(function (area) {
-      const c = cierreBloqueante(pedido.sucursalId, jornadaOriginal, area, eid);
+      /* (63) Si se vendió DESPUÉS del cierre de su jornada, su inventario
+         es el de la jornada siguiente: lo que importa es si ÉSA está
+         cerrada (casi nunca), no la de la factura. */
+      const delDia = cierreBloqueante(pedido.sucursalId, jornadaOriginal, area, eid);
+      const tras = delDia && delDia.fechaRegistro && pedido.creado &&
+        new Date(delDia.fechaRegistro) < new Date(pedido.creado);
+      const c = tras ? cierreBloqueante(pedido.sucursalId, sumarDiasISO(jornadaOriginal, 1), area, eid) : delDia;
       if (c) {
         areasDiferidas.push(area);
         cierresBloqueantes.push({ id: c.id, area: area, estado: c.estado, fecha: c.fechaCierre });
@@ -5588,11 +5594,32 @@ NASCAR.Store = (function () {
       return a.diferido === false;
     }
 
+    /* (63) Lo vendido en un área DESPUÉS de registrar su cierre de la
+       jornada cuenta en la jornada siguiente, como en la base
+       (core.fn_jornada_inventario). La factura no cambia de día: esto es
+       sólo inventario. Por eso aquí entran también los pedidos de la
+       jornada anterior: los vendidos tras su cierre son de ésta. */
+    const anterior = sumarDiasISO(fechaOperativa, -1);
+    const cierreDe = {};
+    leer(K.cierres, []).forEach(function (c) {
+      if (sucursalId && Number(c.sucursalId) !== Number(sucursalId)) return;
+      if (c.fechaCierre !== fechaOperativa && c.fechaCierre !== anterior) return;
+      if (c.cortaVentas === false) return; // cierre de antes de la regla (63)
+      cierreDe[c.sucursalId + '|' + c.area + '|' + c.fechaCierre] = c.fechaRegistro;
+    });
+    function jornadaInventario(pedido, area, fecha) {
+      const registro = cierreDe[pedido.sucursalId + '|' + area + '|' + fecha];
+      return registro && pedido.creado && new Date(registro) < new Date(pedido.creado)
+        ? sumarDiasISO(fecha, 1)
+        : fecha;
+    }
+
     const mapa = {};
     leer(K.pedidos, []).forEach(function (pedido) {
       if (pedido.estado === 'cancelado') return;
       if (sucursalId && Number(pedido.sucursalId) !== Number(sucursalId)) return;
-      if (fechaOperativaPedido(pedido) !== fechaOperativa) return;
+      const fecha = fechaOperativaPedido(pedido);
+      if (fecha !== fechaOperativa && fecha !== anterior) return;
 
       pedido.items.forEach(function (it) {
         if (it.origen === 'dia') return; // el menú del día no lleva saldo
@@ -5601,6 +5628,7 @@ NASCAR.Store = (function () {
           /* El área la trae el propio insumo: un plato puede gastar cosas
              de áreas distintas, y el retorno de una anulación se imputa
              por área, no por plato. */
+          if (jornadaInventario(pedido, g.area, fecha) !== fechaOperativa) return;
           if (pedido.estado === 'anulado' && devuelveEnEstaJornada(pedido, g.area)) return;
           mapa[g.codigo] = (mapa[g.codigo] || 0) + Number(it.cantidad || 0) * g.cantidad;
         });
@@ -5791,6 +5819,7 @@ NASCAR.Store = (function () {
     const hoyOp = hoyOperativo();
     const vendidoHoy = suc ? getVentasProducto(hoyOp, suc) : {};
     const entradasHoy = suc ? getEntradasPorProducto(hoyOp, suc) : {};
+    const vendidoTrasConteo = suc ? getVentasProducto(sumarDiasISO(hoyOp, 1), suc) : {};
 
     const productos = getStock({
       area: opciones.area || undefined,
@@ -5808,7 +5837,9 @@ NASCAR.Store = (function () {
          contada y volver a restarle sus ventas la contaría dos veces.
          En ese caso el número bueno es el que se contó, tal cual. */
       const yaContadoHoy = contado && porSede.fuente[p.codigo] === hoyOp;
-      const vendido = yaContadoHoy ? 0 : vendidoHoy[p.codigo] || 0;
+      /* (63) Lo vendido después de ese conteo es de la jornada siguiente:
+         ése sí se resta del número contado. */
+      const vendido = yaContadoHoy ? vendidoTrasConteo[p.codigo] || 0 : vendidoHoy[p.codigo] || 0;
       const entraron = yaContadoHoy ? 0 : entradasHoy[p.codigo] || 0;
 
       /* Sin cierre, el punto de partida es el stock actual. En la nube ese
