@@ -147,6 +147,7 @@ PARTES = [
     ('61_cuentas_semanales.sql',              'Cuentas semanales: base, retiros y cuadre de Nequi y demás'),
     ('62_numeracion_por_sede.sql',            'Numeración de facturas por sede (prefijo S2-00001)'),
     ('63_ventas_despues_del_cierre.sql',      'Lo vendido después del cierre va a la jornada siguiente (inventario)'),
+    ('64_traslados_entre_sedes.sql',          'Traslados entre sedes: salida en el origen y entrada en el destino'),
 ]
 
 CABECERA = '''/* ============================================================================

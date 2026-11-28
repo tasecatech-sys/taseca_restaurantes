@@ -1422,6 +1422,9 @@ NASCAR.Remoto = (function () {
       // Si salió de un despiece (Pollo entero → presas), todo el lote va junto
       loteDespiece: e.lote_despiece ? 'lt' + e.lote_despiece : null,
       despiece: e.despiece || null,
+      // (64) Traslado entre sedes: las dos mitades se eliminan juntas
+      trasladoId: e.traslado_id ? 'tr' + e.traslado_id : null,
+      trasladoOtraSede: e.traslado_otra_sede || null,
       historial: [],
     };
   }
@@ -1774,6 +1777,24 @@ NASCAR.Remoto = (function () {
       const r = rpc('borrar_despiece', { p_despiece_id: idDe('ds', despieceId) });
       despuesDeInventario();
       return { desactivado: !!r.desactivado, borrado: !!r.borrado };
+    },
+
+    /* (64) Traslado entre sedes: la base pone la salida en el origen y la
+       entrada aquí, enlazadas */
+    registrarTraslado: function (datos) {
+      const r = rpc('registrar_traslado', {
+        p: {
+          origen_id: Number(datos.origenId),
+          destino_id: Number(datos.destinoId),
+          fecha: datos.fecha,
+          codigo: datos.codigo || null,
+          despiece_id: datos.despieceId ? idDe('ds', datos.despieceId) : null,
+          cantidad: datos.cantidad === '' || datos.cantidad == null ? null : Number(datos.cantidad),
+          observacion: datos.observacion || '',
+        },
+      });
+      despuesDeInventario();
+      return { traslado: 'tr' + r.traslado_id, entradas: (r.entradas || []).map(aEntrada) };
     },
 
     guardarEntradaDespiece: function (datos) {

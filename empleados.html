@@ -1015,6 +1015,9 @@
             <input class="input" type="number" min="1" step="1" id="enCantidad" placeholder="Ej. 24"></label>
           <label class="campo"><span>Tipo de entrada</span>
             <select class="select" id="enTipo"></select></label>
+          <!-- (64) Sólo con «Traslado desde otra sede»: de cuál sale la mercancía -->
+          <label class="campo" id="enOrigenCampo" hidden><span>¿De qué sede viene? <i class="req">*</i></span>
+            <select class="select" id="enOrigen"></select></label>
           <label class="campo"><span>Observación</span>
             <input class="input" id="enObs" placeholder="Factura, proveedor…"></label>
         </div>

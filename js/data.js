@@ -127,7 +127,11 @@ NASCAR.ESTADOS_CIERRE = [
 /* Tipos de entrada de inventario (el campo EN del cruce). */
 NASCAR.TIPOS_ENTRADA = [
   { id: 'compra', nombre: 'Compra a proveedor' },
-  { id: 'traslado', nombre: 'Traslado entre sucursales' },
+  /* (64) El traslado lo registra la sede que RECIBE eligiendo de dónde
+     viene: la base pone la salida (−) en la otra sede y la entrada (+)
+     aquí, enlazadas. La salida no se elige: la genera el sistema. */
+  { id: 'traslado', nombre: 'Traslado desde otra sede' },
+  { id: 'traslado_salida', nombre: 'Traslado a otra sede', automatico: true },
   { id: 'devolucion', nombre: 'Devolución de cliente' },
   { id: 'ajuste', nombre: 'Ajuste de inventario' },
 

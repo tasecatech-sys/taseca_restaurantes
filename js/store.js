@@ -5354,6 +5354,8 @@ NASCAR.Store = (function () {
     const cantidad = Number(datos.cantidad);
     if (!isFinite(cantidad) || cantidad <= 0 || Math.floor(cantidad) !== cantidad)
       throw new Error('La cantidad debe ser un número entero mayor que cero.');
+    if (datos.tipoEntrada === 'traslado' || datos.tipoEntrada === 'traslado_salida')
+      throw new Error('Los traslados se registran eligiendo la sede de origen.');
 
     const ahora = new Date().toISOString();
     const entrada = {
@@ -5413,6 +5415,8 @@ NASCAR.Store = (function () {
 
     const permiso = entradaEditable(lista[i]);
     if (!permiso.editable) throw new Error(permiso.motivo);
+    if (lista[i].trasladoId)
+      throw new Error('Esta entrada es de un traslado: elimínalo (se deshace en las dos sedes) y regístralo de nuevo.');
     if (lista[i].loteDespiece)
       throw new Error('Esta entrada salió del despiece «' + (lista[i].despiece || '') +
         '»: elimínala (se va el despiece completo) y regístralo de nuevo.');
@@ -5450,8 +5454,10 @@ NASCAR.Store = (function () {
   function borrarEntrada(entradaId) {
     const todas = leer(K.entradas, []);
     const e = todas.find((x) => x.id === entradaId);
-    /* Una entrada de despiece se va con todo su lote (igual que en la base). */
-    const lote = e && e.loteDespiece ? todas.filter((x) => x.loteDespiece === e.loteDespiece) : [e];
+    /* Una entrada de despiece se va con todo su lote, y la de un traslado
+       con su otra mitad (igual que en la base). */
+    const lote = e && e.trasladoId ? todas.filter((x) => x.trasladoId === e.trasladoId)
+      : e && e.loteDespiece ? todas.filter((x) => x.loteDespiece === e.loteDespiece) : [e];
     lote.forEach(function (x) {
       const permiso = entradaEditable(x);
       if (!permiso.editable) throw new Error(permiso.motivo);
@@ -5553,6 +5559,80 @@ NASCAR.Store = (function () {
       escribir(K.entradas, antes); // nada a medias
       throw err;
     }
+  }
+
+  /* (64) Traslado entre sedes, como en la base: la sede que recibe elige de
+     dónde viene; sale (−) de allá y entra (+) aquí, enlazado. Un producto
+     o un despiece. Se elimina completo (borrarEntrada). */
+  function registrarTraslado(datos) {
+    const origen = Number(datos.origenId);
+    const destino = Number(datos.destinoId);
+    if (!destino) throw new Error('Elige la sede que recibe.');
+    if (!origen) throw new Error('Elige de qué sede viene la mercancía.');
+    if (origen === destino) throw new Error('La sede de origen y la que recibe tienen que ser distintas.');
+    if (!datos.fecha || !/^\d{4}-\d{2}-\d{2}$/.test(datos.fecha)) throw new Error('El traslado necesita una fecha válida.');
+    if (datos.fecha > hoyOperativo()) throw new Error('El traslado no puede ser de una jornada futura.');
+    exigirUnidadOperativa(origen);
+    exigirUnidadOperativa(destino);
+    const n = Number(datos.cantidad);
+    if (!isFinite(n) || n <= 0 || Math.floor(n) !== n)
+      throw new Error('La cantidad debe ser un número entero mayor que cero.');
+
+    let items;
+    let obs = datos.observacion || '';
+    if (datos.despieceId) {
+      const d = getDespieces({ todos: true }).find((x) => x.id === datos.despieceId);
+      if (!d) throw new Error('Ese despiece no existe.');
+      items = (d.componentes || []).map((c) => ({ codigo: c.codigo, cantidad: n * c.cantidad }));
+      if (!items.length) throw new Error('El despiece «' + d.nombre + '» no dice en qué se reparte.');
+      obs = 'Despiece: ' + n + ' × ' + d.nombre + (obs ? ' · ' + obs : '');
+    } else {
+      items = [{ codigo: datos.codigo, cantidad: n }];
+    }
+    const nomO = getSucursal(origen).nombre;
+    const nomD = getSucursal(destino).nombre;
+    items.forEach(function (x) {
+      const prod = getProductoInventario(x.codigo);
+      if (!prod) throw new Error('El producto no existe en el catálogo de inventario.');
+      if (prod.activo === false || !esDeUnidad(prod, origen))
+        throw new Error('«' + prod.nombre + '» no está activo en ' + nomO + ': no puede salir de allá.');
+      if (!esDeUnidad(prod, destino))
+        throw new Error('«' + prod.nombre + '» no está activo en ' + nomD + ': actívalo en Stock.');
+    });
+
+    const traslado = 'tr' + id();
+    const ahora = new Date().toISOString();
+    const lista = leer(K.entradas, []);
+    const creadas = [];
+    items.forEach(function (x) {
+      const prod = getProductoInventario(x.codigo);
+      [[origen, -x.cantidad, 'traslado_salida', 'Traslado a ' + nomD, nomD],
+       [destino, x.cantidad, 'traslado', 'Traslado desde ' + nomO, nomO]].forEach(function (lado) {
+        const e = {
+          id: id(),
+          empresaId: datos.empresaId || empresaActivaId(),
+          fecha: datos.fecha,
+          sucursalId: lado[0],
+          codigo: prod.codigo,
+          nombre: prod.nombre,
+          area: prod.area,
+          cantidad: lado[1],
+          tipoEntrada: lado[2],
+          observacion: lado[3] + (obs ? ' · ' + obs : ''),
+          registrado: ahora,
+          usuarioId: datos.usuarioId || null,
+          usuarioNombre: datos.usuarioNombre || 'Administración',
+          rolUsuario: datos.rolUsuario || null,
+          trasladoId: traslado,
+          trasladoOtraSede: lado[4],
+          historial: [{ ts: ahora, texto: 'Traslado registrado por ' + (datos.usuarioNombre || 'Administración') }],
+        };
+        lista.push(e);
+        creadas.push(e);
+      });
+    });
+    escribir(K.entradas, lista);
+    return { traslado: traslado, entradas: creadas.filter((e) => e.cantidad > 0) };
   }
 
   /* Total de entradas por código para una jornada y sucursal. */
@@ -6763,6 +6843,7 @@ NASCAR.Store = (function () {
     guardarDespiece: guardarDespiece,
     borrarDespiece: borrarDespiece,
     guardarEntradaDespiece: guardarEntradaDespiece,
+    registrarTraslado: registrarTraslado,
     getEntradasPorProducto: getEntradasPorProducto,
 
     // gastos (salidas de dinero — separado de las ventas)

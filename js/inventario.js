@@ -1680,6 +1680,7 @@ NASCAR.Inventario = (function () {
     $('#enFiltroHasta').value = hoyOp;
 
     $('#enArea').addEventListener('change', llenarProductosEntrada);
+    $('#enTipo').addEventListener('change', pintarOrigenTraslado);
     $('#enProducto').addEventListener('change', pintarReparto);
     $('#enCantidad').addEventListener('input', pintarReparto);
     $('#btnGuardarEntrada').addEventListener('click', guardarEntradaDesdeFormulario);
@@ -1701,7 +1702,13 @@ NASCAR.Inventario = (function () {
       const entrada = S.getEntradas({}).find((x) => x.id === b.dataset.borrarEntrada);
       const lote = entrada && entrada.loteDespiece
         ? S.getEntradas({}).filter((x) => x.loteDespiece === entrada.loteDespiece) : [];
-      const pregunta = lote.length
+      const otra = entrada && entrada.trasladoOtraSede ? entrada.trasladoOtraSede : 'la otra sede';
+      const pregunta = entrada && entrada.trasladoId
+        ? '¿Eliminar este traslado? Se deshace en las dos sedes: ' +
+          (entrada.cantidad < 0 ? 'la mercancía vuelve a esta sede y sale de ' + otra
+                                : 'la mercancía sale de esta sede y vuelve a ' + otra) +
+          '. El cruce de las dos se recalculará.'
+        : lote.length
         ? '¿Eliminar el despiece completo de «' + (entrada.despiece || '') + '»? Se eliminan sus ' + lote.length +
           ' entradas (' + lote.map((x) => '+' + x.cantidad + ' ' + x.nombre).join(', ') + '). El cruce se recalculará.'
         : '¿Eliminar esta entrada? El cruce de esa jornada se recalculará.';
@@ -1724,7 +1731,26 @@ NASCAR.Inventario = (function () {
     }
 
     llenarProductosEntrada();
+    pintarOrigenTraslado();
     pintarEntradas();
+  }
+
+  /* (64) Con «Traslado desde otra sede» se elige de qué sede sale: allá
+     se resta y aquí se suma, enlazados. */
+  function pintarOrigenTraslado() {
+    const $ = (s) => ent.raiz.querySelector(s);
+    const campo = $('#enOrigenCampo');
+    if (!campo) return;
+    const esTraslado = $('#enTipo').value === 'traslado';
+    campo.hidden = !esTraslado;
+    if (!esTraslado) return;
+    const aqui = Number(unidadEntradas());
+    const actual = $('#enOrigen').value;
+    const otras = S.getSucursales().filter((s) => Number(s.id) !== aqui && s.activa !== false);
+    $('#enOrigen').innerHTML = otras.length
+      ? otras.map((s) => '<option value="' + s.id + '">' + U.esc(s.nombre) + '</option>').join('')
+      : '<option value="">No hay otra sede activa</option>';
+    if (actual && otras.some((s) => String(s.id) === actual)) $('#enOrigen').value = actual;
   }
 
   /* Repinta si la pestaña está montada. La llaman tanto el módulo de
@@ -1831,6 +1857,37 @@ NASCAR.Inventario = (function () {
     const f = firmaEntrada();
 
     const d = despieceElegido();
+
+    /* (64) Traslado: sale de la otra sede y entra en ésta, enlazados */
+    if ($('#enTipo').value === 'traslado') {
+      const origen = Number($('#enOrigen').value);
+      if (!origen) return U.toast('Elige de qué sede viene la mercancía.', 'error');
+      try {
+        const r = S.registrarTraslado({
+          fecha: $('#enFecha').value,
+          origenId: origen,
+          destinoId: sucursalId,
+          codigo: d ? null : $('#enProducto').value,
+          despieceId: d ? d.id : null,
+          cantidad: $('#enCantidad').value,
+          observacion: $('#enObs').value.trim(),
+          usuarioId: f.usuarioId,
+          usuarioNombre: f.usuarioNombre,
+          rolUsuario: f.rol,
+        });
+        U.toast('Traslado registrado desde ' + U.sucursal(origen).nombre + ': ' +
+          r.entradas.map((x) => '+' + x.cantidad + ' ' + x.nombre).join(', ') + '. Allá se descontó lo mismo.');
+        $('#enCantidad').value = '';
+        $('#enObs').value = '';
+        pintarReparto();
+        pintarEntradas();
+        refrescarPanel();
+      } catch (err) {
+        U.toast(err.message || 'No se pudo registrar el traslado.', 'error');
+      }
+      return;
+    }
+
     if (d) {
       try {
         const r = S.guardarEntradaDespiece({
@@ -1913,7 +1970,7 @@ NASCAR.Inventario = (function () {
 
         '<label class="campo"><span>Tipo de entrada</span>' +
         '<select class="select" id="edTipo">' +
-        NASCAR.TIPOS_ENTRADA.filter((t) => !t.automatico || t.id === e.tipoEntrada)
+        NASCAR.TIPOS_ENTRADA.filter((t) => (!t.automatico && t.id !== 'traslado') || t.id === e.tipoEntrada)
           .map(
             (t) => '<option value="' + t.id + '"' + (t.id === e.tipoEntrada ? ' selected' : '') + '>' +
               U.esc(t.nombre) + '</option>'
@@ -2018,8 +2075,14 @@ NASCAR.Inventario = (function () {
           '<td class="mono">' + U.esc(e.codigo) + '</td>' +
           '<td>' + U.esc(e.nombre) + '<br><span class="mini tenue">' +
           iconoArea(e.area) + ' ' + nombreArea(e.area) + '</span></td>' +
-          '<td class="col-num verde">+' + e.cantidad + '</td>' +
+          (e.cantidad < 0
+            ? '<td class="col-num rojo">−' + Math.abs(e.cantidad) + '</td>'
+            : '<td class="col-num verde">+' + e.cantidad + '</td>') +
           '<td class="mini">' + U.esc(nombresTipo[e.tipoEntrada] || e.tipoEntrada) +
+          (e.trasladoId && e.trasladoOtraSede
+            ? ' <span class="badge badge--linea" title="Traslado: se elimina en las dos sedes">🔁 ' +
+              (e.cantidad < 0 ? 'a ' : 'desde ') + U.esc(e.trasladoOtraSede) + '</span>'
+            : '') +
           (e.loteDespiece ? ' <span class="badge badge--linea" title="Salió de un despiece: se elimina junto con el resto">🍗 ' +
             U.esc(e.despiece || 'Despiece') + '</span>' : '') +
           (e.observacion ? '<br><span class="tenue">' + U.esc(e.observacion) + '</span>' : '') + '</td>' +
@@ -2027,7 +2090,7 @@ NASCAR.Inventario = (function () {
           '<br><span class="tenue">' + U.hora(e.registrado) + '</span></td>' +
           '<td class="nowrap">' +
           (editable.editable
-            ? (e.loteDespiece ? '' : '<button class="btn btn--fantasma btn--xs" data-editar-entrada="' + e.id + '">Editar</button> ') +
+            ? (e.loteDespiece || e.trasladoId ? '' : '<button class="btn btn--fantasma btn--xs" data-editar-entrada="' + e.id + '">Editar</button> ') +
               '<button class="btn btn--fantasma btn--xs" data-borrar-entrada="' + e.id + '" ' +
               'style="border-color:var(--rojo);color:var(--rojo-claro)">✕</button>'
             : '<span class="badge badge--gris" title="' + U.esc(editable.motivo) + '">Cerrada</span>') +
