@@ -1526,7 +1526,9 @@
       contenido:
         '<form class="seg-buscar" id="sForm">' +
         '<label class="campo"><span>Número del pedido</span>' +
-        '<input class="input" id="sCodigo" inputmode="numeric" autocomplete="off" placeholder="Ej. 00027" value="' +
+        /* Texto y no numérico: una sede con numeración propia factura con
+           prefijo (S2-00027), y el teclado de números no deja escribirlo. */
+        '<input class="input" id="sCodigo" inputmode="text" autocapitalize="characters" autocomplete="off" placeholder="Ej. 00027 o S2-00027" value="' +
         U.esc(inicial) + '" style="text-transform:uppercase"></label>' +
         '<button class="btn btn--azul" id="sBuscar" type="submit">Consultar</button>' +
         '</form>' +

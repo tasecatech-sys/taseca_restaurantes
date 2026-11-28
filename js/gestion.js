@@ -1583,6 +1583,12 @@ NASCAR.Gestion = (function () {
         );
       }
 
+      const nf = e.target.closest('[data-numeracion-suc]');
+      if (nf) {
+        if (!A.exigir('config_sucursales')) return;
+        return editarNumeracion(S.getSucursal(Number(nf.dataset.numeracionSuc)));
+      }
+
       const cm = e.target.closest('[data-comanda-suc]');
       if (cm) {
         if (!A.exigir('config_sucursales')) return;
@@ -1915,6 +1921,11 @@ NASCAR.Gestion = (function () {
           (s.cajonMonedero
             ? '<b class="verde">activo</b> <span class="mini tenue">(al cobrar en efectivo sale el comprobante y se abre el cajón)</span>'
             : '<span class="tenue">no tiene</span>') + '</span></div>' +
+          '<div class="dato"><span class="dato__ico">🧾</span><span>Numeración de facturas: ' +
+          (s.prefijoFactura
+            ? '<b class="verde">propia</b> <span class="mini tenue">(' + U.esc(s.prefijoFactura) + '-00001, ' +
+              U.esc(s.prefijoFactura) + '-00002…)</span>'
+            : '<span class="tenue">la de la empresa</span>') + '</span></div>' +
           '<div class="dato"><span class="dato__ico">🛵</span><span>Domicilios en línea: ' +
           (S.recibeDomicilios(s)
             ? '<b class="verde">recibiendo</b>'
@@ -1944,6 +1955,7 @@ NASCAR.Gestion = (function () {
               (s.comandaImpresa ? 'Apagar comanda' : 'Activar comanda') + '</button>' +
               '<button class="btn btn--fantasma btn--xs" data-cajon-suc="' + s.id + '">💵 ' +
               (s.cajonMonedero ? 'Quitar cajón' : 'Tiene cajón') + '</button>' +
+              '<button class="btn btn--fantasma btn--xs" data-numeracion-suc="' + s.id + '">🧾 Numeración</button>' +
               (inactiva
                 ? ''
                 : '<button class="btn btn--fantasma btn--xs" data-domicilio-suc="' + s.id + '">🛵 ' +
@@ -1961,6 +1973,56 @@ NASCAR.Gestion = (function () {
 
   /* El enlace del portal de UNA sede: /taseca/<empresa>/sede/<id> (o
      <subdominio>/sede/<id>). Con él el cliente sólo puede pedirle a ella. */
+  /* Numeración de facturas de la sede (migración 62). Con prefijo, la sede
+     lleva su propia cuenta (S2-00001, S2-00002…); vacío, sigue la de la
+     empresa. Lo ya facturado no cambia de número. */
+  function editarNumeracion(s) {
+    if (!s) return;
+    const sugerido = s.prefijoFactura || '';
+    const m = U.modal({
+      titulo: '🧾 Numeración de ' + s.nombre,
+      ancho: 460,
+      contenido:
+        '<p class="mini" style="margin:0 0 12px">Con un prefijo, esta sede factura con su propia cuenta: ' +
+        '<b>S2-00001</b>, <b>S2-00002</b>… Sin prefijo, sigue la numeración de la empresa. ' +
+        'Lo ya facturado conserva su número.</p>' +
+        '<label class="campo"><span>Prefijo (1 a 4 letras o números)</span>' +
+        '<input class="input" id="nPrefijo" maxlength="4" autocomplete="off" autocapitalize="characters" ' +
+        'style="text-transform:uppercase" placeholder="Ej. S2 · vacío = la de la empresa" value="' + U.esc(sugerido) + '"></label>' +
+        '<p class="mini tenue" id="nEjemplo" style="margin:-6px 0 16px"></p>' +
+        '<div class="fila fila--fin">' +
+        '<button class="btn btn--fantasma" id="nNo">Cancelar</button>' +
+        '<button class="btn btn--rojo" id="nSi">Guardar</button></div>',
+    });
+    const campo = U.$('#nPrefijo', m.raiz);
+    const ejemplo = U.$('#nEjemplo', m.raiz);
+    function limpio() {
+      return campo.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    }
+    function pintar() {
+      const p = limpio();
+      ejemplo.textContent = p
+        ? 'Las facturas de esta sede saldrán así: ' + p + '-00001, ' + p + '-00002…'
+        : 'Sigue la numeración de la empresa (00001, 00002…).';
+    }
+    campo.addEventListener('input', pintar);
+    pintar();
+    U.$('#nNo', m.raiz).onclick = m.cerrar;
+    U.$('#nSi', m.raiz).onclick = function () {
+      const p = limpio();
+      if (p === (s.prefijoFactura || '')) return m.cerrar();
+      try {
+        S.configurarPrefijoFactura(s.id, p);
+      } catch (err) {
+        return U.toast(err.message, 'error');
+      }
+      m.cerrar();
+      U.toast(p ? s.nombre + ' factura ahora con su propia numeración (' + p + '-…).'
+                : s.nombre + ' vuelve a la numeración de la empresa.');
+      avisarCambio();
+    };
+  }
+
   function enlaceSede(idU) {
     // (Con varias sedes, el enlace general sólo pregunta la sede y lleva aquí)
     const base = (NASCAR.rutaDe ? NASCAR.rutaDe('publico') : '/').replace(/\/+$/, '');

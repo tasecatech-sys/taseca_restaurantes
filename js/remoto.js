@@ -216,6 +216,8 @@ NASCAR.Remoto = (function () {
       comandaImpresa: u.comanda_impresa === true,
       // Impresora con cajón monedero en la caja (migración 54)
       cajonMonedero: u.cajon_monedero === true,
+      // Numeración propia de la sede: su prefijo (S2 → S2-00001). Vacío: la de la empresa (migración 62)
+      prefijoFactura: u.prefijo_factura || '',
       // Recibe domicilios por la página pública (migración 57; sin la columna, sí)
       domicilioActivo: u.domicilio_activo !== false,
       branding: {
@@ -942,6 +944,9 @@ NASCAR.Remoto = (function () {
       let c = String(codigo || '').trim().toUpperCase().replace(/^#/, '');
       if (!c) return null;
       if (/^\d{1,5}$/.test(c)) c = c.padStart(5, '0');
+      // Con prefijo de sede (migración 62): «s2-27» es S2-00027
+      const conPrefijo = /^([A-Z0-9]{1,4})[\s-]+(\d{1,5})$/.exec(c);
+      if (conPrefijo) c = conPrefijo[1] + '-' + conPrefijo[2].padStart(5, '0');
       const r = rpc('seguimiento', { p_codigo: c, p_empresa: CFG.empresa }, false);
       if (!r) return null;
       seguidos[c] = true;
@@ -1129,6 +1134,15 @@ NASCAR.Remoto = (function () {
 
     configurarCajon: function (sucursalId, activo) {
       const r = rpc('configurar_cajon', { p_unidad_id: Number(sucursalId), p_activo: !!activo });
+      S.cargarRemoto({
+        sucursales: S.leerRemoto('sucursales', []).map((s) => (Number(s.id) === Number(sucursalId) ? aUnidad(r) : s)),
+      });
+      return aUnidad(r);
+    },
+
+    /* ---- Numeración de facturas por sede (migración 62) ---- */
+    configurarPrefijoFactura: function (sucursalId, prefijo) {
+      const r = rpc('configurar_prefijo_factura', { p_unidad_id: Number(sucursalId), p_prefijo: String(prefijo || '') });
       S.cargarRemoto({
         sucursales: S.leerRemoto('sucursales', []).map((s) => (Number(s.id) === Number(sucursalId) ? aUnidad(r) : s)),
       });

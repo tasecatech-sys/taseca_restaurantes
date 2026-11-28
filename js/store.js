@@ -229,7 +229,13 @@ NASCAR.Store = (function () {
   function siguienteCodigo(sucursalId, empresaId) {
     const eid = empresaId || empresaActivaId();
     const seq = leer(K.seq, {});
-    const clave = eid + '|facturas';
+    /* Una sede con numeración propia lleva su contador y su prefijo
+       (S2-00001), como en la base (migración 62). */
+    const suc = (leer(K.sucursales, null) || []).find(
+      (s) => (s.empresaId || EMPRESA_DEFECTO) === eid && Number(s.id) === Number(sucursalId)
+    );
+    const prefijo = (suc && suc.prefijoFactura) || '';
+    const clave = eid + '|facturas' + (prefijo ? '|' + sucursalId : '');
     const usados = leer(K.pedidos, [])
       .filter((p) => (p.empresaId || EMPRESA_DEFECTO) === eid)
       .map((p) => p.codigo);
@@ -237,7 +243,7 @@ NASCAR.Store = (function () {
     let codigo;
     do {
       n++;
-      codigo = String(n).padStart(DIGITOS_CODIGO, '0') + tagEmpresa(eid);
+      codigo = (prefijo ? prefijo + '-' : '') + String(n).padStart(DIGITOS_CODIGO, '0') + tagEmpresa(eid);
     } while (usados.indexOf(codigo) >= 0);
     seq[clave] = n;
     escribir(K.seq, seq);
@@ -2227,6 +2233,27 @@ NASCAR.Store = (function () {
     return hecha;
   }
 
+  /* Numeración de facturas por sede (migración 62): con prefijo, la sede
+     lleva su propia cuenta (S2-00001); vacío, sigue la de la empresa. */
+  function configurarPrefijoFactura(sucursalId, prefijo) {
+    const eid = empresaActivaId();
+    const limpio = String(prefijo || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (limpio.length > 4) throw new Error('El prefijo es de 1 a 4 letras o números (por ejemplo S2).');
+    const todas = leer(K.sucursales, null) || [];
+    const otra = limpio && todas.find((s) => (s.empresaId || EMPRESA_DEFECTO) === eid &&
+      Number(s.id) !== Number(sucursalId) && s.prefijoFactura === limpio);
+    if (otra) throw new Error('El prefijo ' + limpio + ' ya lo usa ' + otra.nombre + '.');
+    let hecha = null;
+    escribir(K.sucursales, todas.map(function (s) {
+      if ((s.empresaId || EMPRESA_DEFECTO) !== eid || Number(s.id) !== Number(sucursalId)) return s;
+      hecha = Object.assign({}, s, { prefijoFactura: limpio });
+      return hecha;
+    }));
+    hidratar();
+    if (!hecha) throw new Error('No se encontró la sede.');
+    return hecha;
+  }
+
   /* Domicilios por sede (migración 57): apagado, la página pública deja de
      ofrecer «Domicilio» en esa sede. Mesa, mostrador y recoger siguen. */
   function configurarDomicilio(sucursalId, activo) {
@@ -3837,6 +3864,8 @@ NASCAR.Store = (function () {
   function getPedidoPorCodigo(codigo) {
     let c = String(codigo || '').trim().toUpperCase().replace(/^#/, '');
     if (/^\d{1,5}$/.test(c)) c = c.padStart(DIGITOS_CODIGO, '0');
+    const conPrefijo = /^([A-Z0-9]{1,4})[\s-]+(\d{1,5})$/.exec(c); // S2-27 → S2-00027
+    if (conPrefijo) c = conPrefijo[1] + '-' + conPrefijo[2].padStart(DIGITOS_CODIGO, '0');
     return leer(K.pedidos, []).find((p) => p.codigo === c) || null;
   }
 
@@ -6651,6 +6680,7 @@ NASCAR.Store = (function () {
     getDomiciliarios: getDomiciliarios,
     configurarComanda: configurarComanda,
     configurarCajon: configurarCajon,
+    configurarPrefijoFactura: configurarPrefijoFactura,
     configurarDomicilio: configurarDomicilio,
     recibeDomicilios: recibeDomicilios,
     comandaLista: comandaLista,
