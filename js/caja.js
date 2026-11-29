@@ -71,8 +71,26 @@ NASCAR.Caja = (function () {
      escribe la cajera (un barrio fuera de la lista, una sede sin zonas). */
   let modoVenta = 'local'; // 'local' | 'domicilio'
   let domicilioVenta = 0;
-  const domVacio = () => ({ nombre: '', telefono: '', direccion: '', notas: '', zona: '', pagaCon: '', aMano: false });
-  let dom = domVacio();
+  const domVacio = () => ({ nombre: '', telefono: '', direccion: '', notas: '', zona: '', pagaCon: '', aMano: false, conocido: '', telBuscado: '' });
+  let focoTrasPintar = null; // el campo que sigue, si al pasar de uno a otro se repinta el ticket
+
+  /* El celular como lo copian de WhatsApp: «+57 300 123 4567» → 3001234567 */
+  function celularLimpio(t) {
+    let d = String(t || '').replace(/\D/g, '');
+    if (d.length === 12 && d.indexOf('57') === 0) d = d.slice(2);
+    return d;
+  }
+
+  /* Si ya pidió antes, sus datos del último pedido: en el celular escribir
+     nombre y dirección es lo más lento. */
+  function clienteConocido(tel) {
+    if (!/^\d{10}$/.test(tel)) return null;
+    const previo = S.getPedidos({})
+      .filter((p) => p.cliente && celularLimpio(p.cliente.telefono) === tel && (p.cliente.nombre || p.cliente.direccion))
+      .sort((a, b) => (a.creado < b.creado ? 1 : -1))[0];
+    return previo || null;
+  }
+  let datosDom = domVacio();
 
   function enDomicilio() {
     return modoVenta === 'domicilio' && ticket.length > 0;
@@ -167,7 +185,7 @@ NASCAR.Caja = (function () {
         ticket = [];
         claveVenta = '';
         domicilioVenta = 0;
-        dom = domVacio();
+        datosDom = domVacio();
         modoVenta = 'local';
         hojaAbierta = false;
         return pintarTicket();
@@ -466,7 +484,7 @@ NASCAR.Caja = (function () {
       '</div>' +
 
       '<div class="caja-ticket__pie">' +
-      (aCocina
+      (aCocina && !enDomicilio()
         ? '<p class="mini ambar" style="margin:0 0 8px">Lleva algo que hay que preparar: ' +
           'al cobrar se va a cocina y el cliente espera.</p>'
         : '') +
@@ -562,19 +580,65 @@ NASCAR.Caja = (function () {
       });
     });
     // Lo que se escribe se guarda sin repintar (repintar quita el foco)
-    [['cdNombre', 'nombre'], ['cdTelefono', 'telefono'], ['cdDireccion', 'direccion'],
+    [['cdNombre', 'nombre'], ['cdDireccion', 'direccion'],
      ['cdNotas', 'notas'], ['cdPagaCon', 'pagaCon']].forEach(function (x) {
       const c = $('#' + x[0]);
-      if (c) c.addEventListener('input', function () { dom[x[1]] = this.value; });
+      if (c) c.addEventListener('input', function () { datosDom[x[1]] = this.value; });
     });
+    const celular = $('#cdTelefono');
+    if (celular)
+      celular.addEventListener('input', function () {
+        datosDom.telefono = this.value;
+        const tel = celularLimpio(this.value);
+        if (tel.length !== 10 || tel === datosDom.telBuscado) return;
+        datosDom.telBuscado = tel;
+        const previo = clienteConocido(tel);
+        if (!previo) return;
+        const c = previo.cliente;
+        // Sólo lo que está vacío: nunca se pisa lo que ya escribió la cajera
+        if (!String(datosDom.nombre).trim()) datosDom.nombre = c.nombre || '';
+        if (!String(datosDom.direccion).trim()) datosDom.direccion = c.direccion || '';
+        const z = c.zona && zonasDeSede().find((x) => x.nombre === c.zona);
+        if (z && !datosDom.zona && !datosDom.aMano) {
+          datosDom.zona = z.nombre;
+          domicilioVenta = Number(z.costo) || 0;
+        } else if (!z && !datosDom.zona && !datosDom.aMano && !domicilioVenta && Number(previo.domicilio) > 0) {
+          // Sin barrio de la lista (sede sin zonas): lo que pagó la vez pasada
+          domicilioVenta = Number(previo.domicilio);
+          datosDom.aMano = true;
+        }
+        datosDom.telefono = tel;
+        datosDom.conocido = '✓ Ya ha pedido: se llenaron sus datos del último pedido. Revisa la dirección.';
+        pintarTicket();
+        const dir = $('#cdDireccion');
+        if (dir) dir.focus();
+      });
+    // «Siguiente» del teclado del celular: al próximo campo, no a enviar
+    const camposDom = Array.prototype.slice.call(caja.querySelectorAll('[data-cd-campo]'));
+    camposDom.forEach(function (c, i) {
+      c.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        const sig = camposDom[i + 1];
+        if (!sig) return this.blur();
+        // Si al salir del campo se repinta (el valor del domicilio), el foco vuelve aquí
+        focoTrasPintar = sig.id;
+        setTimeout(function () { focoTrasPintar = null; }, 0);
+        sig.focus();
+      });
+    });
+    if (focoTrasPintar) {
+      const f = $('#' + focoTrasPintar);
+      if (f) f.focus();
+    }
     const barrio = $('#cdBarrio');
     if (barrio)
       barrio.addEventListener('change', function () {
-        dom.zona = this.value;
+        datosDom.zona = this.value;
         const z = zonasDeSede().find((x) => x.nombre === this.value);
         if (z) {
           domicilioVenta = Number(z.costo) || 0;
-          dom.aMano = false;
+          datosDom.aMano = false;
         }
         pintarTicket();
       });
@@ -588,7 +652,7 @@ NASCAR.Caja = (function () {
           return;
         }
         domicilioVenta = v;
-        dom.aMano = String(this.value).trim() !== '';
+        datosDom.aMano = String(this.value).trim() !== '';
         pintarTicket();
       });
       valorDom.addEventListener('keydown', function (e) {
@@ -672,29 +736,35 @@ NASCAR.Caja = (function () {
     const zonas = zonasDeSede();
     const campo = (id, etiqueta, valor, extra) =>
       '<label class="campo" style="margin:0 0 8px"><span>' + etiqueta + '</span>' +
-      '<input class="input" id="' + id + '" value="' + U.esc(valor == null ? '' : String(valor)) + '"' + (extra || '') + '></label>';
+      '<input class="input" id="' + id + '" data-cd-campo value="' + U.esc(valor == null ? '' : String(valor)) + '"' +
+      ' enterkeyhint="next"' + (extra || '') + '></label>';
+    /* Primero el celular: si el cliente ya pidió, se llenan solos su nombre,
+       su dirección y su barrio. */
     return '<div class="caja-domicilio">' +
-      campo('cdNombre', 'Cliente', dom.nombre, ' autocomplete="off" placeholder="Nombre y apellido"') +
-      campo('cdTelefono', 'Celular', dom.telefono, ' inputmode="tel" autocomplete="off" placeholder="3001234567"') +
-      campo('cdDireccion', 'Dirección', dom.direccion, ' autocomplete="off" placeholder="Calle 10 # 20-30, apto 201"') +
+      campo('cdTelefono', 'Celular', datosDom.telefono,
+        ' type="tel" inputmode="tel" autocomplete="off" placeholder="3001234567 (pégalo como venga)"') +
+      (datosDom.conocido ? '<p class="mini verde" style="margin:-4px 0 8px">' + U.esc(datosDom.conocido) + '</p>' : '') +
+      campo('cdNombre', 'Cliente', datosDom.nombre, ' autocomplete="off" autocapitalize="words" placeholder="Nombre y apellido"') +
+      campo('cdDireccion', 'Dirección', datosDom.direccion, ' autocomplete="off" placeholder="Calle 10 # 20-30, apto 201"') +
       (zonas.length
         ? '<label class="campo" style="margin:0 0 8px"><span>Barrio</span><select class="select" id="cdBarrio">' +
           '<option value="">— Escoge el barrio —</option>' +
-          zonas.map((z) => '<option value="' + U.esc(z.nombre) + '"' + (z.nombre === dom.zona ? ' selected' : '') + '>' +
+          zonas.map((z) => '<option value="' + U.esc(z.nombre) + '"' + (z.nombre === datosDom.zona ? ' selected' : '') + '>' +
             U.esc(z.nombre) + ' · ' + U.money(z.costo) + '</option>').join('') +
-          '<option value="__otro"' + (dom.zona === '__otro' ? ' selected' : '') + '>Otro (no está en la lista)</option>' +
+          '<option value="__otro"' + (datosDom.zona === '__otro' ? ' selected' : '') + '>Otro (no está en la lista)</option>' +
           '</select></label>'
         : '') +
-      campo('cdValor', 'Valor del domicilio', domicilioVenta || (dom.aMano ? 0 : ''),
+      campo('cdValor', 'Valor del domicilio', domicilioVenta || (datosDom.aMano ? 0 : ''),
         ' type="number" min="0" step="500" inputmode="numeric" placeholder="' +
         (zonas.length ? 'Sale del barrio, o escríbelo' : 'Ej. 3000') + '"') +
-      campo('cdNotas', 'Indicaciones (opcional)', dom.notas, ' autocomplete="off" placeholder="Torre 2, timbre dañado…"') +
+      campo('cdNotas', 'Indicaciones (opcional)', datosDom.notas,
+        ' autocomplete="off" enterkeyhint="done" placeholder="Torre 2, timbre dañado…"') +
       '<label class="campo" style="margin:0 0 8px"><span>¿Cómo paga?</span><select class="select" id="cajaMetodo">' +
       metodosActivos().map((m) => '<option value="' + U.esc(m.id) + '"' + (m.id === metodo ? ' selected' : '') + '>' +
         U.esc(m.nombre || nombreCorto(m)) + '</option>').join('') +
       '</select></label>' +
       (metodo === 'efectivo'
-        ? campo('cdPagaCon', '¿Con cuánto paga? (opcional)', dom.pagaCon,
+        ? campo('cdPagaCon', '¿Con cuánto paga? (opcional)', datosDom.pagaCon,
             ' type="number" min="0" step="1000" inputmode="numeric" placeholder="Para que el domiciliario lleve las vueltas"')
         : '') +
       '<p class="mini tenue" style="margin:0">No se cobra ahora: va a cocina como domicilio y se cobra al entregar. ' +
@@ -707,12 +777,12 @@ NASCAR.Caja = (function () {
       U.toast(msg, 'error');
       return false;
     };
-    const tel = String(dom.telefono || '').replace(/\D/g, '');
-    const zona = zonasDeSede().find((z) => z.nombre === dom.zona) || null;
-    if (String(dom.nombre || '').trim().length < 3) return falla('Escribe el nombre del cliente.');
+    const tel = celularLimpio(datosDom.telefono);
+    const zona = zonasDeSede().find((z) => z.nombre === datosDom.zona) || null;
+    if (String(datosDom.nombre || '').trim().length < 3) return falla('Escribe el nombre del cliente.');
     if (!/^\d{7,10}$/.test(tel)) return falla('El celular debe tener entre 7 y 10 dígitos.');
-    if (String(dom.direccion || '').trim().length < 8) return falla('Escribe la dirección completa.');
-    if (zonasDeSede().length && !zona && !dom.aMano)
+    if (String(datosDom.direccion || '').trim().length < 8) return falla('Escribe la dirección completa.');
+    if (zonasDeSede().length && !zona && !datosDom.aMano)
       return falla('Escoge el barrio o escribe el valor del domicilio.');
 
     if (!claveVenta) claveVenta = U.claveEnvio();
@@ -724,12 +794,12 @@ NASCAR.Caja = (function () {
         tipo: 'domicilio',
         sucursalId: sucursal(),
         cliente: {
-          nombre: String(dom.nombre).trim(),
+          nombre: String(datosDom.nombre).trim(),
           telefono: tel,
-          direccion: String(dom.direccion).trim(),
-          notas: String(dom.notas || '').trim(),
+          direccion: String(datosDom.direccion).trim(),
+          notas: String(datosDom.notas || '').trim(),
           zona: zona ? zona.nombre : '',
-          pagaCon: metodo === 'efectivo' ? dom.pagaCon : '',
+          pagaCon: metodo === 'efectivo' ? datosDom.pagaCon : '',
         },
         items: ticket.map((x) => ({
           refId: x.refId, nombre: x.nombre, precio: x.precio, cantidad: x.cantidad, origen: 'carta',
@@ -738,7 +808,7 @@ NASCAR.Caja = (function () {
         metodoPago: metodo,
         costoDomicilio: domicilioVenta,
         // Sin barrio de la lista, o si la cajera lo cambió, manda el escrito
-        domicilioAMano: !zona || dom.aMano ? domicilioVenta : undefined,
+        domicilioAMano: !zona || datosDom.aMano ? domicilioVenta : undefined,
         usuarioId: firma.usuarioId,
         usuarioNombre: firma.usuarioNombre,
       });
@@ -750,7 +820,7 @@ NASCAR.Caja = (function () {
     ticket = [];
     claveVenta = '';
     domicilioVenta = 0;
-    dom = domVacio();
+    datosDom = domVacio();
     modoVenta = 'local';
     hojaAbierta = false;
     U.toast('Domicilio ' + p.codigo + ' registrado · ' + U.money(p.total) +
@@ -819,7 +889,7 @@ NASCAR.Caja = (function () {
     ticket = [];
     claveVenta = '';
     domicilioVenta = 0;         // lo que se alcanzó a escribir de un domicilio
-    dom = domVacio();
+    datosDom = domVacio();
     hojaAbierta = false;        // en celular, de vuelta a la carta para el siguiente
     recibidoMostrador = null;   // lo del cliente anterior no es lo del siguiente
     dividido = false;           // la siguiente venta arranca con un solo método
