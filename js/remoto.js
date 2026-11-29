@@ -910,7 +910,7 @@ NASCAR.Remoto = (function () {
           p_items: (datos.items || []).map(aLineaBase),
           p_partes: datos.pagos.map((x) => ({ metodo: x.metodo, base: Number(x.base) || 0 })),
           p_clave: datos.clave || null,
-          p_costo_domicilio: Math.round(Number(datos.costoDomicilio) || 0) || null, // (66)
+          p_costo_domicilio: datos.domicilioAMano != null ? Math.round(Number(datos.domicilioAMano) || 0) : null, // (66)
         })));
         seguidos[v.codigo] = true;
         refrescarCatalogo();
@@ -938,8 +938,9 @@ NASCAR.Remoto = (function () {
         p_paga_con: S.montoPagaCon(cliente.pagaCon) || null,
         // Si este mismo envío ya entró, la base devuelve aquel pedido
         p_clave: datos.clave || null,
-        // (66) El domicilio que la caja le suma a una venta (sólo mostrador)
-        p_costo_domicilio: datos.tipo === 'mostrador' ? Math.round(Number(datos.costoDomicilio) || 0) || null : null,
+        /* (66/67) El valor del domicilio escrito a mano en la caja. El portal
+           nunca lo manda: su domicilio sale de la zona. */
+        p_costo_domicilio: datos.domicilioAMano != null ? Math.round(Number(datos.domicilioAMano) || 0) : null,
       });
       const p = ponerPedido(aPedido(r));
       seguidos[p.codigo] = true;

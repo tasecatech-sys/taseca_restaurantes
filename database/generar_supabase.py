@@ -152,6 +152,8 @@ PARTES = [
     ('65_metodos_pago_por_sede.sql',          'Métodos de pago y cuentas por sede; cuadre semanal por sede'),
     # Redefine core.tg_pedidos_antes_insertar, rest.crear_pedido (de la 52) y rest.vender_con_pago_dividido (de la 56).
     ('66_domicilio_en_caja.sql',              'Domicilio a mano en una venta de caja (pedidos por WhatsApp)'),
+    # Redefine api.sp_crear_pedido (de la 45), core.tg_pedidos_antes_insertar y core.fn_fijar_domicilio_caja (de la 66).
+    ('67_domicilio_desde_caja.sql',           'Domicilio de verdad desde la caja (pedidos por WhatsApp)'),
 ]
 
 CABECERA = '''/* ============================================================================

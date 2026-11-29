@@ -64,10 +64,19 @@ NASCAR.Caja = (function () {
   let categoria = 'todas';
   let busqueda = '';
   let metodo = '';
-  /* (66) Domicilio de una venta de caja: el pedido que llegó por WhatsApp.
-     La cajera escribe el valor; entra en la cuenta como el de la zona. */
+  /* (67) PEDIDO DE WHATSAPP COMO DOMICILIO DE VERDAD. En «🛵 Domicilio» el
+     ticket no se cobra: se registra un pedido de domicilio con cliente,
+     dirección y barrio, que va a cocina, se le asigna domiciliario y se
+     cobra al entregar, como los del enlace. El valor sale del barrio o lo
+     escribe la cajera (un barrio fuera de la lista, una sede sin zonas). */
+  let modoVenta = 'local'; // 'local' | 'domicilio'
   let domicilioVenta = 0;
-  let domicilioAbierto = false;
+  const domVacio = () => ({ nombre: '', telefono: '', direccion: '', notas: '', zona: '', pagaCon: '', aMano: false });
+  let dom = domVacio();
+
+  function enDomicilio() {
+    return modoVenta === 'domicilio' && ticket.length > 0;
+  }
   let claveVenta = '';         // la del envío en curso, para no duplicar
 
   function $(sel) {
@@ -158,7 +167,8 @@ NASCAR.Caja = (function () {
         ticket = [];
         claveVenta = '';
         domicilioVenta = 0;
-        domicilioAbierto = false;
+        dom = domVacio();
+        modoVenta = 'local';
         hojaAbierta = false;
         return pintarTicket();
       }
@@ -355,7 +365,7 @@ NASCAR.Caja = (function () {
 
   // Lo que se cobra antes del recargo: productos + domicilio (66)
   function cuentaTicket() {
-    return subtotalTicket() + (ticket.length ? domicilioVenta : 0);
+    return subtotalTicket() + (enDomicilio() ? domicilioVenta : 0);
   }
 
   /* LO QUE SE LE PIDE AL CLIENTE.
@@ -461,18 +471,10 @@ NASCAR.Caja = (function () {
           'al cobrar se va a cocina y el cliente espera.</p>'
         : '') +
 
-      /* (66) Pedido de WhatsApp para llevar: se le suma el domicilio. */
-      (ticket.length
-        ? domicilioAbierto || domicilioVenta > 0
-          ? '<label class="campo"><span>🛵 Valor del domicilio</span>' +
-            '<span class="fila" style="gap:6px"><input class="input crece" type="number" min="0" step="500" ' +
-            'inputmode="numeric" id="cajaDomicilio" placeholder="Ej. 3000" value="' + (domicilioVenta || '') + '">' +
-            '<button type="button" class="btn btn--fantasma btn--xs" id="cajaDomicilioQuitar" ' +
-            'title="Quitar el domicilio">✕</button></span></label>'
-          : '<p style="margin:0 0 8px"><button type="button" class="btn btn--fantasma btn--xs" id="cajaDomicilioAbrir">' +
-            '🛵 Sumar domicilio</button></p>'
-        : '') +
+      // (67) En el local o domicilio (el pedido que llegó por WhatsApp)
+      (ticket.length ? bloqueModo() : '') +
 
+      (enDomicilio() ? bloqueDomicilio() :
       (dividido && ticket.length
         /* Pago dividido (migración 56): las filas «método + cuánto»
            reemplazan al método único, su recargo y su cambio. */
@@ -496,14 +498,14 @@ NASCAR.Caja = (function () {
       (ticket.length && metodos.length >= 2
         ? '<p class="pago-dividido__alternar mt-8"><button type="button" class="btn btn--fantasma btn--xs" id="cajaDividir">' +
           (dividido ? '↩ Un solo método' : '➗ Pagar con dos métodos') + '</button></p>'
-        : '') +
+        : '')) +
       '</div>' +
 
       /* Total y Cobrar van abajo y siempre a la vista, aunque la lista o el
          detalle del pago tengan que desplazarse: en una pantalla de POS
          pequeña es lo que no puede esconderse. */
       '<div class="caja-ticket__accion">' +
-      (ticket.length && domicilioVenta > 0
+      (enDomicilio() && domicilioVenta > 0
         ? '<div class="caja-ticket__recargo"><span>🛵 Domicilio</span><b>' + U.money(domicilioVenta) + '</b></div>'
         : '') +
       (!dividido && recargoTicket() > 0
@@ -526,7 +528,7 @@ NASCAR.Caja = (function () {
         ? '<button class="btn btn--fantasma" id="cajaVaciar" title="Quitar todo del ticket">Vaciar</button>'
         : '') +
       '<button class="btn caja-ticket__cobrar" id="cajaCobrar"' +
-      (ticket.length ? '' : ' disabled') + '>💵 Cobrar</button>' +
+      (ticket.length ? '' : ' disabled') + '>' + (enDomicilio() ? '🛵 Registrar domicilio' : '💵 Cobrar') + '</button>' +
       '</div>' +
       '</div>';
 
@@ -548,18 +550,37 @@ NASCAR.Caja = (function () {
 
     const sel = $('#cajaMetodo');
 
-    // (66) Domicilio: se abre, se escribe y al salir del campo cuenta en el total
-    const abrirDom = $('#cajaDomicilioAbrir');
-    if (abrirDom)
-      abrirDom.addEventListener('click', function () {
-        domicilioAbierto = true;
+    // (67) En el local / domicilio
+    caja.querySelectorAll('[data-caja-modo]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (modoVenta === b.dataset.cajaModo) return;
+        modoVenta = b.dataset.cajaModo;
+        dividido = false; // el domicilio se cobra al entregar: no se divide aquí
         pintarTicket();
-        const c = $('#cajaDomicilio');
-        if (c) c.focus();
+        const primero = $('#cdNombre');
+        if (primero && enDomicilio()) primero.focus();
       });
-    const campoDom = $('#cajaDomicilio');
-    if (campoDom) {
-      campoDom.addEventListener('change', function () {
+    });
+    // Lo que se escribe se guarda sin repintar (repintar quita el foco)
+    [['cdNombre', 'nombre'], ['cdTelefono', 'telefono'], ['cdDireccion', 'direccion'],
+     ['cdNotas', 'notas'], ['cdPagaCon', 'pagaCon']].forEach(function (x) {
+      const c = $('#' + x[0]);
+      if (c) c.addEventListener('input', function () { dom[x[1]] = this.value; });
+    });
+    const barrio = $('#cdBarrio');
+    if (barrio)
+      barrio.addEventListener('change', function () {
+        dom.zona = this.value;
+        const z = zonasDeSede().find((x) => x.nombre === this.value);
+        if (z) {
+          domicilioVenta = Number(z.costo) || 0;
+          dom.aMano = false;
+        }
+        pintarTicket();
+      });
+    const valorDom = $('#cdValor');
+    if (valorDom) {
+      valorDom.addEventListener('change', function () {
         const v = Math.round(Number(this.value) || 0);
         if (v < 0 || v > 200000) {
           U.toast('El domicilio es un valor entre $0 y $200.000.', 'error');
@@ -567,19 +588,13 @@ NASCAR.Caja = (function () {
           return;
         }
         domicilioVenta = v;
+        dom.aMano = String(this.value).trim() !== '';
         pintarTicket();
       });
-      campoDom.addEventListener('keydown', function (e) {
+      valorDom.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') this.blur();
       });
     }
-    const quitarDom = $('#cajaDomicilioQuitar');
-    if (quitarDom)
-      quitarDom.addEventListener('click', function () {
-        domicilioVenta = 0;
-        domicilioAbierto = false;
-        pintarTicket();
-      });
 
     /* Sólo el efectivo deja cambio. El bloque se queda montado y se
        muestra u oculta: así no se pierde lo ya escrito al cambiar de
@@ -597,7 +612,7 @@ NASCAR.Caja = (function () {
         pintarTicket();
       });
 
-    leerCambio = ticket.length && !dividido
+    leerCambio = ticket.length && !dividido && !enDomicilio()
       ? U.montarCambio(caja, total(), 'cm', function (e) { recibidoMostrador = e.recibido; })
       : null;
     seguirMetodo();
@@ -638,9 +653,115 @@ NASCAR.Caja = (function () {
   let dividido = false;
   let leerDividido = null;
 
+  /* (67) Los barrios de la sede, para el domicilio que toma la caja */
+  function zonasDeSede() {
+    return ((U.sucursal(sucursal()) || {}).zonas || [])
+      .slice()
+      .sort((a, b) => String(a.nombre).localeCompare(String(b.nombre), 'es'));
+  }
+
+  function bloqueModo() {
+    const b = (id, txt) =>
+      '<button type="button" class="btn btn--xs ' + (modoVenta === id ? 'btn--azul' : 'btn--fantasma') +
+      '" data-caja-modo="' + id + '">' + txt + '</button>';
+    return '<div class="fila" style="gap:6px;margin:0 0 10px">' +
+      b('local', '🏪 En el local') + b('domicilio', '🛵 Domicilio (WhatsApp)') + '</div>';
+  }
+
+  function bloqueDomicilio() {
+    const zonas = zonasDeSede();
+    const campo = (id, etiqueta, valor, extra) =>
+      '<label class="campo" style="margin:0 0 8px"><span>' + etiqueta + '</span>' +
+      '<input class="input" id="' + id + '" value="' + U.esc(valor == null ? '' : String(valor)) + '"' + (extra || '') + '></label>';
+    return '<div class="caja-domicilio">' +
+      campo('cdNombre', 'Cliente', dom.nombre, ' autocomplete="off" placeholder="Nombre y apellido"') +
+      campo('cdTelefono', 'Celular', dom.telefono, ' inputmode="tel" autocomplete="off" placeholder="3001234567"') +
+      campo('cdDireccion', 'Dirección', dom.direccion, ' autocomplete="off" placeholder="Calle 10 # 20-30, apto 201"') +
+      (zonas.length
+        ? '<label class="campo" style="margin:0 0 8px"><span>Barrio</span><select class="select" id="cdBarrio">' +
+          '<option value="">— Escoge el barrio —</option>' +
+          zonas.map((z) => '<option value="' + U.esc(z.nombre) + '"' + (z.nombre === dom.zona ? ' selected' : '') + '>' +
+            U.esc(z.nombre) + ' · ' + U.money(z.costo) + '</option>').join('') +
+          '<option value="__otro"' + (dom.zona === '__otro' ? ' selected' : '') + '>Otro (no está en la lista)</option>' +
+          '</select></label>'
+        : '') +
+      campo('cdValor', 'Valor del domicilio', domicilioVenta || (dom.aMano ? 0 : ''),
+        ' type="number" min="0" step="500" inputmode="numeric" placeholder="' +
+        (zonas.length ? 'Sale del barrio, o escríbelo' : 'Ej. 3000') + '"') +
+      campo('cdNotas', 'Indicaciones (opcional)', dom.notas, ' autocomplete="off" placeholder="Torre 2, timbre dañado…"') +
+      '<label class="campo" style="margin:0 0 8px"><span>¿Cómo paga?</span><select class="select" id="cajaMetodo">' +
+      metodosActivos().map((m) => '<option value="' + U.esc(m.id) + '"' + (m.id === metodo ? ' selected' : '') + '>' +
+        U.esc(m.nombre || nombreCorto(m)) + '</option>').join('') +
+      '</select></label>' +
+      (metodo === 'efectivo'
+        ? campo('cdPagaCon', '¿Con cuánto paga? (opcional)', dom.pagaCon,
+            ' type="number" min="0" step="1000" inputmode="numeric" placeholder="Para que el domiciliario lleve las vueltas"')
+        : '') +
+      '<p class="mini tenue" style="margin:0">No se cobra ahora: va a cocina como domicilio y se cobra al entregar. ' +
+      'El domiciliario se le asigna en 🛵 Domiciliarios.</p>' +
+      '</div>';
+  }
+
+  function registrarDomicilio() {
+    const falla = (msg) => {
+      U.toast(msg, 'error');
+      return false;
+    };
+    const tel = String(dom.telefono || '').replace(/\D/g, '');
+    const zona = zonasDeSede().find((z) => z.nombre === dom.zona) || null;
+    if (String(dom.nombre || '').trim().length < 3) return falla('Escribe el nombre del cliente.');
+    if (!/^\d{7,10}$/.test(tel)) return falla('El celular debe tener entre 7 y 10 dígitos.');
+    if (String(dom.direccion || '').trim().length < 8) return falla('Escribe la dirección completa.');
+    if (zonasDeSede().length && !zona && !dom.aMano)
+      return falla('Escoge el barrio o escribe el valor del domicilio.');
+
+    if (!claveVenta) claveVenta = U.claveEnvio();
+    const firma = A.firma();
+    let p;
+    try {
+      p = S.crearPedido({
+        clave: claveVenta,
+        tipo: 'domicilio',
+        sucursalId: sucursal(),
+        cliente: {
+          nombre: String(dom.nombre).trim(),
+          telefono: tel,
+          direccion: String(dom.direccion).trim(),
+          notas: String(dom.notas || '').trim(),
+          zona: zona ? zona.nombre : '',
+          pagaCon: metodo === 'efectivo' ? dom.pagaCon : '',
+        },
+        items: ticket.map((x) => ({
+          refId: x.refId, nombre: x.nombre, precio: x.precio, cantidad: x.cantidad, origen: 'carta',
+          cambios: x.cambios, detalle: x.detalle,
+        })),
+        metodoPago: metodo,
+        costoDomicilio: domicilioVenta,
+        // Sin barrio de la lista, o si la cajera lo cambió, manda el escrito
+        domicilioAMano: !zona || dom.aMano ? domicilioVenta : undefined,
+        usuarioId: firma.usuarioId,
+        usuarioNombre: firma.usuarioNombre,
+      });
+    } catch (err) {
+      U.toast(err.message || 'No se pudo registrar el domicilio.', 'error');
+      return false; // se puede reintentar con la misma clave
+    }
+
+    ticket = [];
+    claveVenta = '';
+    domicilioVenta = 0;
+    dom = domVacio();
+    modoVenta = 'local';
+    hojaAbierta = false;
+    U.toast('Domicilio ' + p.codigo + ' registrado · ' + U.money(p.total) +
+      '. Va a cocina y se cobra al entregar.', 'ok');
+    refrescar();
+  }
+
   function cobrar() {
     if (!ticket.length) return false;
     if (!A.exigir('pagos')) return false;
+    if (enDomicilio()) return registrarDomicilio();
 
     /* Pago dividido: las partes tienen que cuadrar con la cuenta, y lo
        que se paga en billete tiene que alcanzar. */
@@ -681,7 +802,6 @@ NASCAR.Caja = (function () {
           cambios: x.cambios, detalle: x.detalle,
         })),
         metodoPago: partes ? partes.partes[0].metodo : metodo,
-        costoDomicilio: domicilioVenta, // (66)
         // Pago dividido (56): [{ metodo, base }]; sin esto, un solo método
         pagos: partes ? partes.partes.map((x) => ({ metodo: x.metodo, base: x.base })) : undefined,
         usuarioId: firma.usuarioId,
@@ -698,8 +818,8 @@ NASCAR.Caja = (function () {
     }
     ticket = [];
     claveVenta = '';
-    domicilioVenta = 0;         // el domicilio era de esa venta
-    domicilioAbierto = false;
+    domicilioVenta = 0;         // lo que se alcanzó a escribir de un domicilio
+    dom = domVacio();
     hojaAbierta = false;        // en celular, de vuelta a la carta para el siguiente
     recibidoMostrador = null;   // lo del cliente anterior no es lo del siguiente
     dividido = false;           // la siguiente venta arranca con un solo método
