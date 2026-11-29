@@ -1053,7 +1053,12 @@ NASCAR.UI = (function () {
       '<div class="plato__cuerpo">' +
       (foto ? '' : sello) +
       '<h3 class="plato__nombre">' + nombre + '</h3>' +
-      (plato.desc ? '<p class="plato__desc">' + esc(plato.desc) + '</p>' : '') +
+      (plato.desc
+        ? '<p class="plato__desc">' + esc(plato.desc) + '</p>' +
+          /* Sólo se ve si la descripción no cabe en sus dos líneas
+             (revisarDescripciones); al tocarlo se lee completa. */
+          '<button type="button" class="plato__mas" data-desc-mas aria-expanded="false">Ver más</button>'
+        : '') +
       '<div class="plato__pie">' +
       '<span class="plato__precio">' + money(plato.precio) + '</span>' +
       accion +
@@ -1063,8 +1068,42 @@ NASCAR.UI = (function () {
     );
   }
 
+  /* La descripción de la tarjeta va cortada a dos líneas para que las
+     tarjetas de una fila queden parejas. Las que de verdad no caben
+     muestran «Ver más»; se mide en pantalla porque depende del ancho de
+     la tarjeta, no del largo del texto. Se llama después de pintar la
+     carta y al cambiar el tamaño de la ventana. */
+  function revisarDescripciones(raiz) {
+    $$('.plato', raiz || document).forEach(function (t) {
+      if (t.classList.contains('plato--desc-abierta')) return; // abierta: sigue con su botón
+      const d = t.querySelector('.plato__desc');
+      t.classList.toggle('plato--desc-cortada', !!d && d.scrollHeight > d.clientHeight + 1);
+    });
+  }
+
   function iniciarComunes() {
     $$('[data-anio]').forEach((n) => (n.textContent = new Date().getFullYear()));
+
+    /* «Ver más» / «Ver menos» de la descripción; tocar el texto también */
+    document.addEventListener('click', function (e) {
+      const b = e.target.closest('[data-desc-mas], .plato--desc-cortada .plato__desc');
+      if (!b) return;
+      const t = b.closest('.plato');
+      if (!t) return;
+      const abierta = t.classList.toggle('plato--desc-abierta');
+      const boton = t.querySelector('[data-desc-mas]');
+      if (boton) {
+        boton.textContent = abierta ? 'Ver menos' : 'Ver más';
+        boton.setAttribute('aria-expanded', abierta ? 'true' : 'false');
+      }
+    });
+    let esperaDesc = null;
+    window.addEventListener('resize', function () {
+      clearTimeout(esperaDesc);
+      esperaDesc = setTimeout(function () { revisarDescripciones(); }, 150);
+    });
+    // Las fuentes de la empresa cambian cuánto cabe en dos líneas
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { revisarDescripciones(); });
 
     /* Una foto que no carga no deja el icono de imagen rota en la carta:
        se quita y la tarjeta queda como si no tuviera. La dirección la
@@ -1144,6 +1183,7 @@ NASCAR.UI = (function () {
     comprimirImagen: comprimirImagen,
     fotoPlato: fotoPlato,
     tarjetaPlato: tarjetaPlato,
+    revisarDescripciones: revisarDescripciones,
     paramURL: paramURL,
     iniciarComunes: iniciarComunes,
   };

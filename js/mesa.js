@@ -177,6 +177,7 @@
     $('#listaCarta').innerHTML = platos
       .map((p) => U.tarjetaPlato(p, { icono: iconos[p.cat] }))
       .join('');
+    U.revisarDescripciones($('#listaCarta'));
   }
 
   /* =================================================================

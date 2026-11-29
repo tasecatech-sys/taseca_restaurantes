@@ -334,6 +334,7 @@
     cont.innerHTML = platos
       .map((p) => U.tarjetaPlato(p, { etiqueta: etiquetas[p.tag], icono: iconos[p.cat] }))
       .join('');
+    U.revisarDescripciones(cont);
   }
 
   /* =================================================================

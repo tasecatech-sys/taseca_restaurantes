@@ -1972,6 +1972,33 @@ textarea {
   overflow: hidden;
 }
 
+/* «Ver más»: sólo en las tarjetas cuya descripción no cabe (lo decide
+   U.revisarDescripciones midiendo); abierta, se lee completa. */
+.plato__mas {
+  display: none;
+  align-self: flex-start;
+  margin: -2px 0 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--azul);
+  font: inherit;
+  font-size: var(--txt-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+.plato--desc-cortada .plato__mas {
+  display: inline-block;
+}
+.plato--desc-cortada .plato__desc {
+  cursor: pointer;
+}
+.plato--desc-abierta .plato__desc {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}
+
 /* Precio a la izquierda, boton a la derecha.
 
    `margin-top: auto` lo empuja al fondo de la tarjeta: con descripciones
