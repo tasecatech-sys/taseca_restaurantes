@@ -187,6 +187,8 @@ NASCAR.Inventario = (function () {
         U.toast('Usuario o PIN incorrectos.', 'error');
         return raiz.querySelector('#ciPin').focus();
       }
+      // Entró con un usuario de otra empresa: a la dirección de la suya
+      if (NASCAR.Backend && NASCAR.Backend.alinearConSesion && NASCAR.Backend.alinearConSesion()) return;
       // Ya identificado: se vuelve a montar, y ahora sí pasa la puerta.
       iniciarRegistro(raiz);
     };

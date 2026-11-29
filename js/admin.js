@@ -42,6 +42,8 @@
         $('#pin').focus();
       } else if (ok) {
         $('#pin').value = '';
+        // Entró con un usuario de otra empresa: a la dirección de la suya
+        if (NASCAR.Backend && NASCAR.Backend.alinearConSesion && NASCAR.Backend.alinearConSesion()) return;
         mostrarPanel();
       } else {
         U.toast('Usuario o PIN incorrectos.', 'error');

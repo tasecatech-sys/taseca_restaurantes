@@ -153,7 +153,48 @@ window.NASCAR = window.NASCAR || {};
     return ranura ? '/taseca/' + ranura + (hoja ? '/' + hoja : '') : '/' + (hoja || '');
   }
 
+  /* LAS PÁGINAS DE TRABAJO SON DE LA EMPRESA DEL USUARIO, NO DE LA DIRECCIÓN.
+     Los datos ya salen de la sesión (remoto.js · codigoEmpresa), pero los
+     enlaces que arma la página -el de domicilios de cada sede, los QR de
+     las mesas, los del menú- salen de la dirección. Quien entraba al panel
+     del demo con un usuario de otra empresa veía su empresa con enlaces
+     del demo. Si no coinciden, se pasa a la dirección de su empresa (una
+     vez: la ruta de la empresa manda sobre el subdominio, no hay vuelta). */
+  const CLAVE_SESION = 'nascar.sesionUsuario.v1'; // la de store.js (K.sesionUsuario)
+
+  function empresaDeLaSesion() {
+    try {
+      const s = JSON.parse(sessionStorage.getItem(CLAVE_SESION) || 'null');
+      if (!s || !s.token) return '';
+      return (s.scope === 'platform' ? s.empresaContext : s.empresaId) || '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function paginaDeTrabajo() {
+    const p = (location.pathname || '').toLowerCase();
+    if (/empleados\.html$|\/panel\/?$/.test(p)) return 'panel';
+    if (/cierre\.html$|\/cierre\/?$/.test(p)) return 'cierre';
+    return '';
+  }
+
+  function alinearConSesion() {
+    if (esDeEsteEquipo((location.hostname || '').toLowerCase())) return false;
+    const pagina = paginaDeTrabajo();
+    const propia = empresaDeLaSesion();
+    const actual = (NASCAR.BACKEND && NASCAR.BACKEND.empresa) || '';
+    if (!pagina || !propia || !actual || propia === actual) return false;
+    if (aCodigo(aRanura(propia)) !== propia) return false; // sin dirección que le corresponda
+    const busqueda = new URLSearchParams(location.search);
+    busqueda.delete('empresa'); // ?empresa= manda sobre la ruta: volvería a la otra
+    const q = busqueda.toString();
+    location.replace(rutaDe(pagina, propia) + (q ? '?' + q : '') + location.hash);
+    return true;
+  }
+
   NASCAR.Backend = {
+    alinearConSesion: alinearConSesion,
     empresaDe: empresaDe, subdominioDe: subdominioDe, esDeEsteEquipo: esDeEsteEquipo,
     ranuraDe: ranuraDe, aRanura: aRanura, aCodigo: aCodigo, PAGINAS: PAGINAS,
     /* La nube, suelta. La portada de la plataforma (restaurantes.html) lista
@@ -225,6 +266,7 @@ window.NASCAR = window.NASCAR || {};
   /* Lo que sigue vale en los tres casos: el atajo a una sección y la
      traducción de los enlaces del HTML a direcciones con empresa. */
   if (alPanelSiPidenUnaSeccion(empresa)) return;
+  if (alinearConSesion()) return;
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', traducirEnlaces);
