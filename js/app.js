@@ -750,6 +750,12 @@
   /* --- Paso 2: datos de entrega --------------------------------- */
   function pintarPasoDatos() {
     const suc = U.sucursal(sucursalObligatoria() || unidadPortal || borrador.sucursalId);
+    /* El barrio tiene que ser de ESTE local; si no hay ninguno elegido,
+       el último que se usó en este equipo (casi siempre es el mismo). */
+    if (hayZonas(suc)) {
+      if (!(suc.zonas || []).some((z) => z.nombre === borrador.zona)) borrador.zona = '';
+      if (!borrador.zona) borrador.zona = barrioRecordado(suc);
+    }
 
     $('#carritoItems').innerHTML =
       barraPasos(0) +
@@ -774,18 +780,7 @@
         ? dondeRecoger(suc)
         : /* La zona sólo se pide si el local tiene zonas configuradas. Sin
              zonas el domicilio no tiene costo ni pedido mínimo. */
-          (hayZonas(suc)
-            ? '<label class="campo"><span>Zona de entrega <i class="req">*</i></span>' +
-              '<select class="select" id="fZona"><option value="">Selecciona tu zona…</option>' +
-              suc.zonas
-                .map(
-                  (z) =>
-                    '<option value="' + U.esc(z.nombre) + '"' + (z.nombre === borrador.zona ? ' selected' : '') + '>' +
-                    U.esc(z.nombre) + ' · ' + U.money(z.costo) + '</option>'
-                )
-                .join('') +
-              '</select></label>'
-            : '') +
+          (hayZonas(suc) ? campoZona() : '') +
           '<label class="campo"><span>Dirección completa <i class="req">*</i></span>' +
           '<input class="input" id="fDireccion" placeholder="Cra. 10 # 20-30, apto 501, torre 2" value="' + U.esc(borrador.direccion) + '" autocomplete="street-address"></label>') +
 
@@ -815,6 +810,38 @@
     ['#fNombre', '#fTelefono', '#fDireccion', '#fNotas'].forEach(
       (s) => $(s) && $(s).addEventListener('input', leerFormularioDatos)
     );
+
+    /* Barrio: se escribe, se toca y queda elegido; «Cambiar» lo suelta */
+    const caja = $('#zonaCaja');
+    if (caja) {
+      const elegir = function (nombre) {
+        borrador.zona = nombre;
+        $('#fZona').value = nombre;
+        if (nombre) recordarBarrio(suc, nombre);
+        pintarZona(suc);
+        recalcular();
+      };
+      pintarZona(suc);
+      caja.addEventListener('click', function (e) {
+        const op = e.target.closest('[data-barrio]');
+        if (op) return elegir(op.dataset.barrio);
+        if (e.target.closest('[data-barrio-cambiar]')) {
+          elegir('');
+          const b = $('#fZonaBuscar');
+          if (b) b.focus();
+        }
+      });
+      caja.addEventListener('input', function (e) {
+        if (e.target.id === 'fZonaBuscar') pintarListaZonas(suc);
+      });
+      /* Enter con lo escrito: se queda con el primero que coincide */
+      caja.addEventListener('keydown', function (e) {
+        if (e.target.id !== 'fZonaBuscar' || e.key !== 'Enter') return;
+        e.preventDefault();
+        const primero = e.target.value.trim() && zonasQueCoinciden(suc, e.target.value)[0];
+        if (primero) elegir(primero.nombre);
+      });
+    }
 
     /* Cambiar entre domicilio y recoger cambia QUÉ campos hay, así que se
        vuelve a pintar el paso entero. Antes se lee lo escrito: si no, al
@@ -848,6 +875,100 @@
 
   function hayZonas(suc) {
     return !!(suc && (suc.zonas || []).length);
+  }
+
+  /* --- Barrio de entrega ------------------------------------------------
+     Antes era una lista desplegable con todos los barrios: con decenas de
+     ellos, encontrar el propio en el celular era lo más lento del pedido.
+     Ahora se escribe un pedazo del nombre (sin tildes ni mayúsculas) y se
+     toca; sin escribir nada, la lista completa se puede recorrer. El
+     último barrio elegido en este equipo queda listo para la próxima vez.
+     El valor viaja en #fZona (oculto), como antes viajaba en el select. */
+  const CLAVE_BARRIO = 'taseca.barrio.v1';
+
+  function plano(t) {
+    return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/^barrio\s+/, '').replace(/\s+/g, ' ').trim();
+  }
+
+  function barrioRecordado(suc) {
+    try {
+      const m = JSON.parse(localStorage.getItem(CLAVE_BARRIO) || '{}') || {};
+      const nombre = m[suc.id];
+      return (suc.zonas || []).some((z) => z.nombre === nombre) ? nombre : '';
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function recordarBarrio(suc, nombre) {
+    try {
+      const m = JSON.parse(localStorage.getItem(CLAVE_BARRIO) || '{}') || {};
+      m[suc.id] = nombre;
+      localStorage.setItem(CLAVE_BARRIO, JSON.stringify(m));
+    } catch (e) {
+      /* sin almacenamiento (modo privado): no se recuerda, y ya */
+    }
+  }
+
+  function campoZona() {
+    return (
+      '<div class="campo" id="campoZona"><span>Barrio de entrega <i class="req">*</i></span>' +
+      '<input type="hidden" id="fZona" value="' + U.esc(borrador.zona) + '">' +
+      '<div id="zonaCaja"></div></div>'
+    );
+  }
+
+  /* Primero los que tienen una palabra que EMPIEZA por lo escrito («mol» →
+     Los Molinos), después los que lo contienen en cualquier parte. */
+  function zonasQueCoinciden(suc, q) {
+    const lista = (suc.zonas || []).slice().sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+    const p = plano(q);
+    if (!p) return lista;
+    const empieza = [];
+    const contiene = [];
+    lista.forEach(function (z) {
+      const n = plano(z.nombre);
+      if (n.indexOf(p) === 0 || n.split(' ').some((w, i, ws) => ws.slice(i).join(' ').indexOf(p) === 0)) empieza.push(z);
+      else if (n.indexOf(p) >= 0) contiene.push(z);
+    });
+    return empieza.concat(contiene);
+  }
+
+  function pintarZona(suc) {
+    const caja = $('#zonaCaja');
+    if (!caja) return;
+    const z = (suc.zonas || []).find((x) => x.nombre === borrador.zona);
+    if (z) {
+      caja.innerHTML =
+        '<div class="barrio-elegido">' +
+        '<div><b>📍 ' + U.esc(z.nombre) + '</b><br><span class="mini tenue">Domicilio ' + U.money(z.costo) +
+        (z.min ? ' · pedido mínimo ' + U.money(z.min) : '') + '</span></div>' +
+        '<button type="button" class="btn btn--fantasma btn--xs" data-barrio-cambiar>Cambiar</button></div>';
+      return;
+    }
+    caja.innerHTML =
+      '<input class="input" id="fZonaBuscar" placeholder="Escribe tu barrio… ej. Molinos" ' +
+      'autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">' +
+      '<div class="barrio-lista" id="zonaLista"></div>';
+    pintarListaZonas(suc);
+  }
+
+  function pintarListaZonas(suc) {
+    const q = (($('#fZonaBuscar') || {}).value || '').trim();
+    const lista = zonasQueCoinciden(suc, q);
+    const wa = q ? U.enlaceWhatsApp(suc.id, 'Hola, ¿hacen domicilios al barrio ' + q + '?') : '';
+    $('#zonaLista').innerHTML = lista.length
+      ? lista
+          .map(
+            (z) =>
+              '<button type="button" class="barrio-op" data-barrio="' + U.esc(z.nombre) + '">' +
+              '<span>' + U.esc(z.nombre) + '</span><b>' + U.money(z.costo) + '</b></button>'
+          )
+          .join('')
+      : '<p class="mini tenue barrio-nada">No encontramos «' + U.esc(q) + '». Prueba con otra parte del nombre' +
+        (wa ? ', o <a href="' + U.esc(wa) + '" target="_blank" rel="noopener">pregúntanos por WhatsApp</a> si llegamos a tu barrio.' : '.') +
+        '</p>';
   }
 
   /**
@@ -1348,7 +1469,7 @@
        mínimo que existe para que salga a cuenta mandar la moto. */
     if (!esRecoger()) {
       if (!borrador.zona && hayZonas(U.sucursal(borrador.sucursalId)))
-        errores.push('Selecciona tu zona de entrega.');
+        errores.push('Elige tu barrio de entrega.');
       if (borrador.direccion.length < 8) errores.push('Escribe la dirección completa.');
 
       const z = zonaActual();

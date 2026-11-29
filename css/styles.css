@@ -952,6 +952,55 @@ textarea {
   background-repeat: no-repeat;
   padding-right: 36px;
 }
+/* Barrio de entrega (portal): buscador en lugar de lista desplegable */
+.barrio-lista {
+  margin-top: 8px;
+  max-height: 248px;
+  overflow-y: auto;
+  border: 1px solid var(--borde-fuerte);
+  border-radius: var(--r-sm);
+}
+.barrio-op {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 13px;
+  border: 0;
+  border-bottom: 1px solid var(--borde);
+  background: transparent;
+  color: var(--blanco);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.barrio-op:last-child {
+  border-bottom: 0;
+}
+.barrio-op:hover,
+.barrio-op:focus-visible {
+  background: var(--negro-700);
+  outline: none;
+}
+.barrio-op b {
+  white-space: nowrap;
+}
+.barrio-nada {
+  margin: 0;
+  padding: 10px 13px;
+}
+.barrio-elegido {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 13px;
+  border: 1px solid var(--azul);
+  border-radius: var(--r-sm);
+  background: var(--negro-800);
+}
+
 .campo--error .input,
 .campo--error .select,
 .campo--error .textarea {
