@@ -283,6 +283,8 @@ NASCAR.Inventario = (function () {
       // Si quien entró tiene sucursal asignada se propone la suya.
       sucursalId: (A && A.sucursalDelUsuario()) || U.sucursalPorDefectoId(),
       fechaCierre: S.hoyOperativo(),
+      fechaDeAyerPropuesta: false, // la fecha la puso el sistema porque falta el cierre de ayer
+      fechaTocada: false, // quien registra eligió la fecha: ya no se le cambia
       areas: [], // ['comidas'] | ['bar'] | ['comidas','bar']
       usuario: sesion ? sesion.nombre : '',
       saldos: {}, // codigo -> número | null (en una presa de despiece: las SUELTAS)
@@ -363,6 +365,51 @@ NASCAR.Inventario = (function () {
         '</tbody></table></div>';
     }
 
+    /* EL CIERRE DE AYER QUE FALTA. El conteo de anoche se suele registrar
+       al día siguiente, al abrir; con la fecha de hoy puesta por defecto se
+       guardaba como cierre de HOY y todo lo vendido después se iba a la
+       jornada de mañana en el inventario (pasó en las dos sedes de Gusti el
+       29/11). Si a la sede le falta el cierre de ayer de alguna de sus
+       áreas, y ayer trabajó (hubo ventas, o la sede ya venía haciendo
+       cierres), se propone ayer y se dice; con la de hoy, se advierte. */
+    function ayerOperativo() {
+      return restarDias(S.hoyOperativo(), 1);
+    }
+
+    function areasConProductos() {
+      return ['comidas', 'bar'].filter((a) => contarProductos(a) > 0);
+    }
+
+    function areasSinCierreDeAyer(areas) {
+      const ayer = ayerOperativo();
+      const faltan = (areas && areas.length ? areas : areasConProductos()).filter(
+        (a) => !S.buscarCierre(st.sucursalId, ayer, a)
+      );
+      if (!faltan.length) return [];
+      let huboVentas = false;
+      try {
+        huboVentas = S.getPedidos({ sucursalId: st.sucursalId, fecha: ayer, porJornada: true }).length > 0;
+      } catch (e) {
+        huboVentas = false;
+      }
+      const veniaCerrando = S.getCierres({ sucursalId: st.sucursalId, hasta: restarDias(ayer, 1) }).length > 0;
+      return huboVentas || veniaCerrando ? faltan : [];
+    }
+
+    // Sólo mientras la fecha no la haya escogido una persona
+    function proponerFecha() {
+      if (st.fechaTocada) return false;
+      const hoy = S.hoyOperativo();
+      const yaHayDeHoy = S.getCierres({ sucursalId: st.sucursalId, fechaCierre: hoy }).length > 0;
+      const deAyer = !yaHayDeHoy && areasSinCierreDeAyer().length > 0;
+      const fecha = deAyer ? ayerOperativo() : hoy;
+      const cambio = fecha !== st.fechaCierre || deAyer !== st.fechaDeAyerPropuesta;
+      st.fechaCierre = fecha;
+      st.fechaDeAyerPropuesta = deAyer;
+      if (cambio) st.edicion = {};
+      return cambio;
+    }
+
     function contarProductos(area) {
       return S.getProductosInventario({ area: area, sucursalId: st.sucursalId }).length;
     }
@@ -399,6 +446,27 @@ NASCAR.Inventario = (function () {
           'Son las ' + ahora.toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' }) +
           ', así que este conteo corresponde a la jornada de <b>' + fechaCorta(st.fechaCierre) +
           '</b>. Si no es así, cambia la fecha arriba.</p>';
+      }
+
+      const hoy = S.hoyOperativo();
+      const ayer = ayerOperativo();
+      if (st.fechaCierre === ayer && st.fechaDeAyerPropuesta) {
+        html +=
+          '<p class="mini ambar" style="margin:8px 0 0">' +
+          'Falta el cierre del <b>' + fechaCorta(ayer) + '</b> en esta sede, por eso la fecha propuesta es esa: ' +
+          'es el conteo de cómo quedó todo anoche. ' +
+          '<button type="button" class="btn btn--fantasma btn--xs" data-fecha-cierre="' + hoy + '">' +
+          'No, este conteo es de hoy (' + fechaCorta(hoy) + ')</button></p>';
+      } else if (st.fechaCierre === hoy && !enMadrugada) {
+        const faltan = areasSinCierreDeAyer();
+        if (faltan.length)
+          html +=
+            '<p class="mini ambar" style="margin:8px 0 0">' +
+            'Ojo: falta el cierre del <b>' + fechaCorta(ayer) + '</b> (' + U.esc(faltan.map(nombreArea).join(' y ')) + '). ' +
+            'Si este conteo es de anoche, usa esa fecha: con la de hoy, lo que se venda después de guardarlo ' +
+            'cuenta para mañana en el inventario. ' +
+            '<button type="button" class="btn btn--azul btn--xs" data-fecha-cierre="' + ayer + '">' +
+            'Es de anoche: usar el ' + fechaCorta(ayer) + '</button></p>';
       }
       html += '</div>';
       cont.innerHTML = html;
@@ -778,6 +846,9 @@ NASCAR.Inventario = (function () {
 
       const suc = U.sucursal(st.sucursalId);
       const areasTexto = st.areas.map(nombreArea).join(' y ');
+      const corrigiendo = st.areas.some((a) => st.edicion[a]);
+      const faltaAyer =
+        !corrigiendo && st.fechaCierre === S.hoyOperativo() ? areasSinCierreDeAyer(st.areas) : [];
 
       const cuerpo =
         '<p>¿Confirmas el cierre de inventario de <b>' + U.esc(suc.nombre) + '</b> — ' +
@@ -789,6 +860,14 @@ NASCAR.Inventario = (function () {
         (pendientes ? 'ambar' : 'verde') + '">' + pendientes + '</b></div>' +
         '<div class="linea"><span class="tenue">Registra</span><b>' + U.esc(st.usuario || 'Mesera') + '</b></div>' +
         '</div>' +
+
+        (faltaAyer.length
+          ? '<div class="caja-datos" style="border-color:var(--ambar)">' +
+            '<b class="ambar">¿Este conteo es de hoy o de anoche?</b>' +
+            '<p class="mini" style="margin:4px 0 0">Falta el cierre del <b>' + fechaCorta(ayerOperativo()) + '</b> de ' +
+            U.esc(faltaAyer.map(nombreArea).join(' y ')) + '. Si contaste cómo quedó todo anoche, cancela y cambia ' +
+            'la fecha. Si lo guardas como cierre de hoy, lo que se venda después contará para mañana en el inventario.</p></div>'
+          : '') +
 
         (pendientes
           ? '<div class="caja-datos" style="border-color:var(--ambar)">' +
@@ -967,6 +1046,7 @@ NASCAR.Inventario = (function () {
     $('#cSucursal').addEventListener('change', function () {
       st.sucursalId = Number(this.value);
       st.edicion = {};
+      proponerFecha();
       pintarPaso1(); // cada unidad tiene sus propios productos por área
     });
 
@@ -995,6 +1075,8 @@ NASCAR.Inventario = (function () {
         st.sucursalId = Number(c.sucursalId);
       }
       st.fechaCierre = c.fechaCierre;
+      st.fechaTocada = true;
+      st.fechaDeAyerPropuesta = false;
       st.areas = [c.area];
       st.edicion = {};
       st.edicion[c.area] = c.id;
@@ -1008,12 +1090,24 @@ NASCAR.Inventario = (function () {
       if (panel) pintarCierres();
     }
 
-    $('#cFecha').addEventListener('change', function () {
-      st.fechaCierre = this.value;
+    function fijarFecha(fecha) {
+      st.fechaCierre = fecha;
+      st.fechaTocada = true;
+      st.fechaDeAyerPropuesta = false;
       st.edicion = {};
+      $('#cFecha').value = fecha;
       pintarAvisoMadrugada();
       pintarAvisoExistente();
       actualizarBotonEmpezar();
+    }
+
+    $('#cFecha').addEventListener('change', function () {
+      fijarFecha(this.value);
+    });
+
+    $('#avisoMadrugada').addEventListener('click', function (e) {
+      const b = e.target.closest('[data-fecha-cierre]');
+      if (b) fijarFecha(b.dataset.fechaCierre);
     });
 
     $('#cAreas').addEventListener('click', function (e) {
@@ -1131,6 +1225,7 @@ NASCAR.Inventario = (function () {
     });
 
     /* --- Arranque --- */
+    proponerFecha();
     pintarPaso1();
     U.iniciarComunes();
 
@@ -1146,7 +1241,14 @@ NASCAR.Inventario = (function () {
       st.sucursalId = ahora;
       st.edicion = {};
       st.areas = [];
+      proponerFecha();
       pintarPaso1();
+    });
+    /* Los cierres y las ventas de la base pueden llegar después de pintar:
+       mientras nadie haya escogido la fecha, se vuelve a proponer. */
+    S.onChange(function () {
+      if (st.fechaTocada || !$('#paso1') || $('#paso1').classList.contains('oculto')) return;
+      if (proponerFecha()) pintarPaso1();
     });
   }
 
