@@ -1547,26 +1547,71 @@ NASCAR.Caja = (function () {
     }).catch(function () { /* sin red: se intenta en la próxima vuelta */ });
   }
 
+  /* (70) AVISO EN TIEMPO REAL. La base avisa por Realtime cuando hay algo
+     que imprimir; con el aviso conectado la estación sólo pregunta cada
+     30 s (su señal de vida: la caja alarma a los 90 s). Sin aviso —modo
+     local, red que corta los WebSocket— pregunta cada 6 s, como antes. */
+  let avisosComanda = null;  // { sede, vivo, cerrar }
+  let ultimaToma = 0;
+  let tomando = false;
+  let otraVez = false;
+
+  function avisosAlDia() {
+    const e = estacionDeEsteEquipo();
+    const sede = e && (U.sucursal(e.sede) || {}).comandaImpresa ? Number(e.sede) : null;
+    if (avisosComanda && avisosComanda.sede !== sede) {
+      avisosComanda.cerrar();
+      avisosComanda = null;
+    }
+    if (sede && !avisosComanda && S.escucharComandas) {
+      avisosComanda = S.escucharComandas(sede, function () {
+        setTimeout(vueltaEstacion, 250); // el aviso llega tras confirmar el pedido
+      });
+      if (avisosComanda) avisosComanda.sede = sede;
+    }
+  }
+
   /* La estación: toma lo pendiente y lo imprime, en orden. */
   function vueltaEstacion() {
     const e = estacionDeEsteEquipo();
     if (e && S.tomarComandas && (U.sucursal(e.sede) || {}).comandaImpresa) {
-      S.tomarComandas(e.sede).then(function (lista) {
-        lista.forEach(function (x) {
-          imprimiendo = imprimiendo.then(() => imprimirComandaCocina(x.pedido, x.cocina));
+      // Dos avisos seguidos: una sola consulta, y otra al terminar si hizo falta
+      if (tomando) {
+        otraVez = true;
+      } else {
+        tomando = true;
+        ultimaToma = Date.now();
+        S.tomarComandas(e.sede).then(function (lista) {
+          lista.forEach(function (x) {
+            imprimiendo = imprimiendo.then(() => imprimirComandaCocina(x.pedido, x.cocina));
+          });
+          if (lista.length) refrescar();
+        }).catch(function (err) {
+          if (vista === 'cocina') U.toast('Estación de comandas: ' + err.message, 'error');
+        }).then(function () {
+          tomando = false;
+          if (otraVez) {
+            otraVez = false;
+            vueltaEstacion();
+          }
         });
-        if (lista.length) refrescar();
-      }).catch(function (err) {
-        if (vista === 'cocina') U.toast('Estación de comandas: ' + err.message, 'error');
-      });
+      }
     }
     consultarEstacion();
   }
 
   function arrancarEstacion() {
     if (sondeo) return;
-    sondeo = setInterval(vueltaEstacion, 6000);
-    setTimeout(vueltaEstacion, 1500);
+    sondeo = setInterval(function () {
+      avisosAlDia();
+      const conAviso = avisosComanda && avisosComanda.vivo;
+      if (!conAviso || Date.now() - ultimaToma >= 30000) vueltaEstacion();
+      else consultarEstacion();
+    }, 6000);
+    setTimeout(function () {
+      avisosAlDia();
+      vueltaEstacion();
+    }, 1500);
   }
 
   function nombreDelPedido(p) {

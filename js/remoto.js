@@ -152,6 +152,57 @@ NASCAR.Remoto = (function () {
     return x.responseText ? JSON.parse(x.responseText) : null;
   }
 
+  /* (69) LOS COMPROBANTES VAN A STORAGE, NO A LA BASE.
+     Síncrono como el resto del puente: reportarPago lo espera. Si algo
+     falla, quien llama manda la imagen como antes (dentro de la base): el
+     comprobante del cliente nunca se pierde. */
+  function baseStorage() {
+    const b = String(CFG.url || '').replace(/\/rest\/v1\/?$/, '/storage/v1');
+    return b === CFG.url ? '' : b;
+  }
+
+  function blobDeDataUrl(dataUrl) {
+    const m = /^data:([^;,]+)?(;base64)?,(.*)$/.exec(String(dataUrl || ''));
+    if (!m) return null;
+    const bin = m[2] ? atob(m[3]) : decodeURIComponent(m[3]);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return new Blob([bytes], { type: m[1] || 'image/jpeg' });
+  }
+
+  // Devuelve «storage:<ruta>» para reportar_pago, o null si no hay Storage
+  function subirComprobante(codigo, dataUrl) {
+    const base = baseStorage();
+    const blob = blobDeDataUrl(dataUrl);
+    if (!base || !blob) return null;
+    // El permiso de un solo uso: la base dice a qué ruta (69)
+    const prep = rpc('preparar_comprobante', { p_codigo: codigo, p_empresa: CFG.empresa }, false);
+    const x = new XMLHttpRequest();
+    x.open('POST', base + '/object/comprobantes/' + encodeURI(prep.ruta), false);
+    if (CFG.apikey) x.setRequestHeader('apikey', CFG.apikey);
+    x.setRequestHeader('Content-Type', blob.type);
+    x.send(blob);
+    if (x.status < 200 || x.status >= 300) throw new Error('Storage respondió ' + x.status);
+    return 'storage:' + prep.ruta;
+  }
+
+  // La caja ve el comprobante con un enlace firmado de 10 minutos
+  function enlaceComprobante(ruta) {
+    const base = baseStorage();
+    if (!base) throw new Error('Este comprobante está en Supabase Storage.');
+    const x = new XMLHttpRequest();
+    x.open('POST', base + '/object/sign/comprobantes/' + encodeURI(ruta), false);
+    if (CFG.apikey) x.setRequestHeader('apikey', CFG.apikey);
+    if (token()) x.setRequestHeader('Authorization', 'Bearer ' + token());
+    x.setRequestHeader('Content-Type', 'application/json');
+    x.send(JSON.stringify({ expiresIn: 600 }));
+    if (x.status < 200 || x.status >= 300)
+      throw new Error('No se pudo abrir el comprobante (' + x.status + ').');
+    const r = JSON.parse(x.responseText || '{}');
+    const firmado = r.signedURL || r.signedUrl || '';
+    return /^https?:/.test(firmado) ? firmado : base + firmado;
+  }
+
   const obtener = (ruta, conSesion) => pedir('GET', ruta, undefined, conSesion);
   const rpc = (fn, params, conSesion) => pedir('POST', '/rpc/' + fn, params || {}, conSesion);
 
@@ -974,10 +1025,19 @@ NASCAR.Remoto = (function () {
       const p = buscarEnMemoria(pedidoId);
       if (!p) throw new Error('Esa factura no existe.');
       const comp = comprobantesPendientes[pedidoId];
+      let imagen = comp ? comp.dataUrl : null;
+      if (comp) {
+        try {
+          imagen = subirComprobante(p.codigo, comp.dataUrl) || imagen;
+        } catch (e) {
+          // Storage no respondió: la foto va como antes, dentro de la base
+          imagen = comp.dataUrl;
+        }
+      }
       const r = rpc('reportar_pago', {
         p_codigo: p.codigo,
         p_referencia: referencia || null,
-        p_imagen: comp ? comp.dataUrl : null,
+        p_imagen: imagen,
         p_empresa: CFG.empresa,
       }, false);
       delete comprobantesPendientes[pedidoId];
@@ -988,7 +1048,10 @@ NASCAR.Remoto = (function () {
 
     getComprobante: function (pedidoId) {
       const r = rpc('comprobante', { p_pedido_id: idBase(pedidoId) });
-      return r ? { dataUrl: r.imagen, nombreArchivo: 'comprobante', pesoKB: n(r.peso_kb), subido: r.creado_en } : null;
+      if (!r) return null;
+      // (69) Los nuevos están en Storage: se abren con un enlace firmado
+      const url = r.imagen || (r.ruta ? enlaceComprobante(r.ruta) : null);
+      return url ? { dataUrl: url, nombreArchivo: 'comprobante', pesoKB: n(r.peso_kb), subido: r.creado_en } : null;
     },
 
     /* =================================================================
@@ -1187,6 +1250,74 @@ NASCAR.Remoto = (function () {
 
     estadoComandas: function (sucursalId) {
       return rpcAsync('estado_comandas', { p_unidad_id: Number(sucursalId) });
+    },
+
+    /* (70) La estación se entera AL INSTANTE de que hay algo que imprimir:
+       la base avisa por Supabase Realtime en el canal de la sede. Protocolo
+       Phoenix a mano (unirse, latido cada 25 s, reconectar si se cae), sin
+       cargar la librería. El aviso no trae datos: sólo dice «pregunta ya».
+       Devuelve { vivo, cerrar }; `vivo` es true mientras el canal esté unido. */
+    escucharComandas: function (sucursalId, alAviso) {
+      const url = String(CFG.url || '').replace(/^http/, 'ws').replace(/\/rest\/v1\/?$/, '/realtime/v1/websocket');
+      if (url.indexOf('/realtime/') < 0 || typeof WebSocket === 'undefined' || !CFG.apikey) return null;
+      const tema = 'realtime:taseca-comandas-' + Number(sucursalId);
+      const estado = { vivo: false, cerrar: null };
+      let ws = null;
+      let latido = null;
+      let ref = 0;
+      let espera = 2000;
+      let cerrado = false;
+
+      function enviar(o) {
+        try { ws.send(JSON.stringify(o)); } catch (e) { /* se reconecta solo */ }
+      }
+      function abrir() {
+        if (cerrado) return;
+        try {
+          ws = new WebSocket(url + '?apikey=' + encodeURIComponent(CFG.apikey) + '&vsn=1.0.0');
+        } catch (e) {
+          return setTimeout(abrir, espera);
+        }
+        ws.onopen = function () {
+          enviar({ topic: tema, event: 'phx_join', ref: String(++ref),
+                   payload: { config: { broadcast: { self: false, ack: false }, presence: { key: '' }, private: false } } });
+          clearInterval(latido);
+          latido = setInterval(function () {
+            enviar({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(++ref) });
+          }, 25000);
+        };
+        ws.onmessage = function (m) {
+          let d;
+          try { d = JSON.parse(m.data); } catch (e) { return; }
+          if (d.topic !== tema) return;
+          if (d.event === 'phx_reply' && d.payload && d.payload.status === 'ok') {
+            estado.vivo = true;
+            espera = 2000;
+          } else if (d.event === 'broadcast') {
+            alAviso();
+          } else if (d.event === 'phx_error' || d.event === 'phx_close') {
+            estado.vivo = false;
+          }
+        };
+        ws.onclose = function () {
+          estado.vivo = false;
+          clearInterval(latido);
+          if (cerrado) return;
+          setTimeout(abrir, espera);
+          espera = Math.min(espera * 2, 60000);
+        };
+        ws.onerror = function () {
+          try { ws.close(); } catch (e) { /* onclose reconecta */ }
+        };
+      }
+      abrir();
+      estado.cerrar = function () {
+        cerrado = true;
+        estado.vivo = false;
+        clearInterval(latido);
+        try { ws.close(); } catch (e) { /* ya estaba cerrado */ }
+      };
+      return estado;
     },
 
     /* (61/65) CUENTAS SEMANALES: Nequi, Daviplata… de UNA sede. La base

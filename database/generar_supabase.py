@@ -154,6 +154,12 @@ PARTES = [
     ('66_domicilio_en_caja.sql',              'Domicilio a mano en una venta de caja (pedidos por WhatsApp)'),
     # Redefine api.sp_crear_pedido (de la 45), core.tg_pedidos_antes_insertar y core.fn_fijar_domicilio_caja (de la 66).
     ('67_domicilio_desde_caja.sql',           'Domicilio de verdad desde la caja (pedidos por WhatsApp)'),
+    # Activa pg_cron (Supabase): purga de auditoría y refresco de reportes.
+    ('68_tareas_programadas.sql',             'Tareas programadas: purga de auditoría y refresco de reportes'),
+    # Bucket privado y políticas en storage (Supabase); redefine rest.reportar_pago y rest.comprobante.
+    ('69_comprobantes_en_storage.sql',        'Los comprobantes de pago van a Storage, no a la base'),
+    # Usa realtime.send (Supabase).
+    ('70_comandas_en_tiempo_real.sql',        'La estación de comandas se entera al instante (Realtime)'),
 ]
 
 CABECERA = '''/* ============================================================================
