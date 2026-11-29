@@ -4035,7 +4035,9 @@ NASCAR.Store = (function () {
     });
 
     const subtotal = items.reduce((s, it) => s + it.precio * it.cantidad, 0);
-    const domicilio = datos.tipo === 'domicilio' ? Number(datos.costoDomicilio) || 0 : 0;
+    // (66) La venta de caja también puede llevar domicilio: lo escribe la cajera
+    const domicilio = datos.tipo === 'domicilio' || datos.tipo === 'mostrador'
+      ? Math.max(0, Math.round(Number(datos.costoDomicilio) || 0)) : 0;
     const ahora = new Date().toISOString();
 
     const eid = datos.empresaId || empresaActivaId();

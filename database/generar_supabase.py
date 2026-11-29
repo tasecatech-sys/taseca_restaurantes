@@ -150,6 +150,8 @@ PARTES = [
     ('64_traslados_entre_sedes.sql',          'Traslados entre sedes: salida en el origen y entrada en el destino'),
     # Redefine rest.unidades (de la 62), rest.guardar_unidad (de la 12) y las cuentas de la 61.
     ('65_metodos_pago_por_sede.sql',          'Métodos de pago y cuentas por sede; cuadre semanal por sede'),
+    # Redefine core.tg_pedidos_antes_insertar, rest.crear_pedido (de la 52) y rest.vender_con_pago_dividido (de la 56).
+    ('66_domicilio_en_caja.sql',              'Domicilio a mano en una venta de caja (pedidos por WhatsApp)'),
 ]
 
 CABECERA = '''/* ============================================================================

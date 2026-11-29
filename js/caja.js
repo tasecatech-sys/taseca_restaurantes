@@ -64,6 +64,10 @@ NASCAR.Caja = (function () {
   let categoria = 'todas';
   let busqueda = '';
   let metodo = '';
+  /* (66) Domicilio de una venta de caja: el pedido que llegó por WhatsApp.
+     La cajera escribe el valor; entra en la cuenta como el de la zona. */
+  let domicilioVenta = 0;
+  let domicilioAbierto = false;
   let claveVenta = '';         // la del envío en curso, para no duplicar
 
   function $(sel) {
@@ -153,6 +157,8 @@ NASCAR.Caja = (function () {
       if (e.target.closest('#cajaVaciar')) {
         ticket = [];
         claveVenta = '';
+        domicilioVenta = 0;
+        domicilioAbierto = false;
         hojaAbierta = false;
         return pintarTicket();
       }
@@ -344,7 +350,12 @@ NASCAR.Caja = (function () {
      store, no esta pantalla: la factura y el panel tienen que decir el
      mismo número. */
   function recargoTicket() {
-    return S.recargoDeMetodo(metodo, subtotalTicket());
+    return S.recargoDeMetodo(metodo, cuentaTicket());
+  }
+
+  // Lo que se cobra antes del recargo: productos + domicilio (66)
+  function cuentaTicket() {
+    return subtotalTicket() + (ticket.length ? domicilioVenta : 0);
   }
 
   /* LO QUE SE LE PIDE AL CLIENTE.
@@ -356,7 +367,7 @@ NASCAR.Caja = (function () {
      avisaba. Encima, el cambio se calculaba contra el número de la
      pantalla, así que también se devolvía de más. */
   function total() {
-    return subtotalTicket() + recargoTicket();
+    return cuentaTicket() + recargoTicket();
   }
 
   // Los de ESTA sede (migración 65): la que apagó un método no lo cobra
@@ -450,6 +461,18 @@ NASCAR.Caja = (function () {
           'al cobrar se va a cocina y el cliente espera.</p>'
         : '') +
 
+      /* (66) Pedido de WhatsApp para llevar: se le suma el domicilio. */
+      (ticket.length
+        ? domicilioAbierto || domicilioVenta > 0
+          ? '<label class="campo"><span>🛵 Valor del domicilio</span>' +
+            '<span class="fila" style="gap:6px"><input class="input crece" type="number" min="0" step="500" ' +
+            'inputmode="numeric" id="cajaDomicilio" placeholder="Ej. 3000" value="' + (domicilioVenta || '') + '">' +
+            '<button type="button" class="btn btn--fantasma btn--xs" id="cajaDomicilioQuitar" ' +
+            'title="Quitar el domicilio">✕</button></span></label>'
+          : '<p style="margin:0 0 8px"><button type="button" class="btn btn--fantasma btn--xs" id="cajaDomicilioAbrir">' +
+            '🛵 Sumar domicilio</button></p>'
+        : '') +
+
       (dividido && ticket.length
         /* Pago dividido (migración 56): las filas «método + cuánto»
            reemplazan al método único, su recargo y su cambio. */
@@ -480,6 +503,9 @@ NASCAR.Caja = (function () {
          detalle del pago tengan que desplazarse: en una pantalla de POS
          pequeña es lo que no puede esconderse. */
       '<div class="caja-ticket__accion">' +
+      (ticket.length && domicilioVenta > 0
+        ? '<div class="caja-ticket__recargo"><span>🛵 Domicilio</span><b>' + U.money(domicilioVenta) + '</b></div>'
+        : '') +
       (!dividido && recargoTicket() > 0
         ? '<div class="caja-ticket__recargo"><span>Recargo · ' +
           U.esc(nombreCorto(metodosActivos().find((m) => m.id === metodo) || { id: metodo })) +
@@ -488,7 +514,7 @@ NASCAR.Caja = (function () {
       '<div class="caja-ticket__total"><span>Total' +
       (n ? ' · ' + n + (n === 1 ? ' producto' : ' productos') : '') + '</span>' +
       (dividido && ticket.length
-        ? '<b id="cajaTotalDiv">' + U.money(subtotalTicket()) + '</b>'
+        ? '<b id="cajaTotalDiv">' + U.money(cuentaTicket()) + '</b>'
         : '<b>' + U.money(total()) + '</b>') +
       '</div>' +
       // (celular) la barra de abajo: abre la hoja con el pedido y el pago
@@ -522,6 +548,39 @@ NASCAR.Caja = (function () {
 
     const sel = $('#cajaMetodo');
 
+    // (66) Domicilio: se abre, se escribe y al salir del campo cuenta en el total
+    const abrirDom = $('#cajaDomicilioAbrir');
+    if (abrirDom)
+      abrirDom.addEventListener('click', function () {
+        domicilioAbierto = true;
+        pintarTicket();
+        const c = $('#cajaDomicilio');
+        if (c) c.focus();
+      });
+    const campoDom = $('#cajaDomicilio');
+    if (campoDom) {
+      campoDom.addEventListener('change', function () {
+        const v = Math.round(Number(this.value) || 0);
+        if (v < 0 || v > 200000) {
+          U.toast('El domicilio es un valor entre $0 y $200.000.', 'error');
+          this.value = domicilioVenta || '';
+          return;
+        }
+        domicilioVenta = v;
+        pintarTicket();
+      });
+      campoDom.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') this.blur();
+      });
+    }
+    const quitarDom = $('#cajaDomicilioQuitar');
+    if (quitarDom)
+      quitarDom.addEventListener('click', function () {
+        domicilioVenta = 0;
+        domicilioAbierto = false;
+        pintarTicket();
+      });
+
     /* Sólo el efectivo deja cambio. El bloque se queda montado y se
        muestra u oculta: así no se pierde lo ya escrito al cambiar de
        método por error. */
@@ -548,14 +607,14 @@ NASCAR.Caja = (function () {
     leerDividido = dividido && ticket.length
       ? U.montarPagoDividido(caja, {
           pre: 'cmd',
-          cuenta: subtotalTicket(),
+          cuenta: cuentaTicket(),
           metodos: metodos.map((m) => ({ id: m.id, nombre: nombreCorto(m) })),
           empresaId: S.empresaActivaId ? S.empresaActivaId() : undefined,
           inicial: ['efectivo', (metodos.find((m) => m.id !== 'efectivo') || {}).id],
           enfocar: false,
           alCambiar: function (r) {
             const t = $('#cajaTotalDiv');
-            if (t) t.textContent = U.money(r.error ? subtotalTicket() : r.total);
+            if (t) t.textContent = U.money(r.error ? cuentaTicket() : r.total);
           },
         })
       : null;
@@ -622,6 +681,7 @@ NASCAR.Caja = (function () {
           cambios: x.cambios, detalle: x.detalle,
         })),
         metodoPago: partes ? partes.partes[0].metodo : metodo,
+        costoDomicilio: domicilioVenta, // (66)
         // Pago dividido (56): [{ metodo, base }]; sin esto, un solo método
         pagos: partes ? partes.partes.map((x) => ({ metodo: x.metodo, base: x.base })) : undefined,
         usuarioId: firma.usuarioId,
@@ -638,6 +698,8 @@ NASCAR.Caja = (function () {
     }
     ticket = [];
     claveVenta = '';
+    domicilioVenta = 0;         // el domicilio era de esa venta
+    domicilioAbierto = false;
     hojaAbierta = false;        // en celular, de vuelta a la carta para el siguiente
     recibidoMostrador = null;   // lo del cliente anterior no es lo del siguiente
     dividido = false;           // la siguiente venta arranca con un solo método
