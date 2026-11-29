@@ -2118,6 +2118,33 @@ NASCAR.Gestion = (function () {
       '<button class="btn btn--fantasma btn--xs" data-quitar-zona="' + i + '" ' +
       'style="border-color:var(--rojo);color:var(--rojo-claro)">✕</button></div>';
 
+    /* (65) Métodos de pago de la sede: los que la empresa tiene activos,
+       cada uno se puede apagar aquí y tener su propia cuenta. Vacío = lo
+       de la empresa. */
+    const CON_CUENTA = { nequi: 'Número Nequi', daviplata: 'Número Daviplata', breb: 'Llave Bre-B', transferencia: 'Cuenta bancaria' };
+    const pagoEmpresa = S.getConfig().pago || {};
+    const metodosEmpresa = (S.getConfig().metodosPago || []).filter((x) => x.activo);
+    const propioDe = (id) => (s.metodosPago || []).find((x) => x.id === id) || {};
+    const filaMetodo = function (mp) {
+      const p = propioDe(mp.id);
+      const deEmpresa = S.cuentaDeSede(null, mp.id);
+      return '<div class="caja-datos" data-mp="' + U.esc(mp.id) + '" style="margin:0 0 8px;padding:10px 12px">' +
+        '<label class="fila" style="gap:8px;cursor:pointer"><input type="checkbox" data-mp-activo' +
+        (p.activo === false ? '' : ' checked') + '> <b>' + U.esc(mp.nombre) + '</b>' +
+        '<span class="mini tenue">se ofrece en esta sede</span></label>' +
+        (CON_CUENTA[mp.id]
+          ? '<div class="rejilla-2" style="margin-top:8px">' +
+            '<label class="campo" style="margin:0"><span>' + CON_CUENTA[mp.id] + '</span>' +
+            '<input class="input" data-mp-cuenta value="' + U.esc(p.cuenta || '') + '" placeholder="' +
+            U.esc(deEmpresa.numero ? 'La de la empresa: ' + deEmpresa.numero : 'Sin cuenta') + '"></label>' +
+            '<label class="campo" style="margin:0"><span>Titular</span>' +
+            '<input class="input" data-mp-titular value="' + U.esc(p.titular || '') + '" placeholder="' +
+            U.esc(pagoEmpresa.titular ? 'El de la empresa: ' + pagoEmpresa.titular : 'A nombre de quién está') + '"></label>' +
+            '</div>'
+          : '') +
+        '</div>';
+    };
+
     const m = U.modal({
       titulo: sucursalId ? 'Editar unidad' : 'Nueva unidad / local',
       ancho: 620,
@@ -2182,6 +2209,13 @@ NASCAR.Gestion = (function () {
         '<span style="width:110px">Pedido mínimo</span><span style="width:32px"></span></div>' +
         '<div id="scZonas">' + (s.zonas || []).map(filaZona).join('') + '</div>' +
         '<button class="btn btn--fantasma btn--xs mt-8" id="scAddZona">+ Agregar zona</button></div>' +
+        '<div class="campo"><span>Métodos de pago y cuentas de esta sede</span>' +
+        '<p class="mini tenue" style="margin:0 0 8px">Desmarca los que esta sede no recibe. Si la sede tiene su propia ' +
+        'cuenta, escríbela; vacía, se usa la de la empresa (⚙️ Configuración).</p>' +
+        (metodosEmpresa.length
+          ? metodosEmpresa.map(filaMetodo).join('')
+          : '<p class="mini">La empresa no tiene métodos de pago activos.</p>') +
+        '</div>' +
         '</details>' +
 
         '<div class="fila fila--fin">' +
@@ -2242,6 +2276,21 @@ NASCAR.Gestion = (function () {
         })
         .filter((z) => z.nombre);
 
+      const metodosPago = Array.prototype.slice
+        .call(m.raiz.querySelectorAll('[data-mp]'))
+        .map(function (f) {
+          const cuenta = f.querySelector('[data-mp-cuenta]');
+          const titular = f.querySelector('[data-mp-titular]');
+          return {
+            id: f.dataset.mp,
+            activo: f.querySelector('[data-mp-activo]').checked,
+            cuenta: cuenta ? cuenta.value.trim() : '',
+            titular: titular ? titular.value.trim() : '',
+          };
+        });
+      if (metodosEmpresa.length && !metodosPago.some((x) => x.activo))
+        return U.toast('Deja al menos un método de pago en esta sede.', 'error');
+
       try {
         S.guardarSucursal({
           id: s.id || undefined,
@@ -2258,6 +2307,7 @@ NASCAR.Gestion = (function () {
           mesas: Number(U.$('#scMesas', m.raiz).value) || 0,
           color: U.$('#scColor', m.raiz).value,
           zonas: zonas,
+          metodosPago: metodosPago,
           branding: { logo: logo, color: color },
         });
       } catch (err) {

@@ -1169,6 +1169,33 @@ NASCAR.Store = (function () {
     return (m && m.nombre) || metodoId || '';
   }
 
+  /* MÉTODOS Y CUENTAS POR SEDE (migración 65). La empresa dice qué
+     métodos hay; cada sede puede apagar alguno y tener su propia cuenta
+     (sucursal.metodosPago: [{ id, activo, cuenta, titular }], sólo lo que
+     difiere). Sin sede, los de la empresa. */
+  function metodosDeSede(sucursalId, empresaId) {
+    const activos = (getConfig(empresaId).metodosPago || []).filter((m) => m.activo);
+    const suc = sucursalId ? getSucursal(sucursalId, empresaId) : null;
+    const propios = (suc && suc.metodosPago) || [];
+    return activos.filter((m) => !propios.some((x) => x.id === m.id && x.activo === false));
+  }
+
+  /* A qué cuenta se le paga un método en una sede: la propia de la sede o,
+     si no tiene, la de la empresa. `propia` dice de dónde salió. */
+  const CUENTA_DE_EMPRESA = { nequi: 'nequi', daviplata: 'daviplata', breb: 'breb', transferencia: 'bancolombia' };
+  function cuentaDeSede(sucursalId, metodoId, empresaId) {
+    const P = getConfig(empresaId).pago || {};
+    const suc = sucursalId ? getSucursal(sucursalId, empresaId) : null;
+    const propio = ((suc && suc.metodosPago) || []).find((x) => x.id === metodoId) || {};
+    const deEmpresa = String(P[CUENTA_DE_EMPRESA[metodoId]] || '').trim();
+    const cuenta = String(propio.cuenta || '').trim();
+    return {
+      numero: cuenta || deEmpresa,
+      titular: String(propio.titular || '').trim() || String(P.titular || '').trim(),
+      propia: !!cuenta,
+    };
+  }
+
   function recargoDeMetodo(metodoId, base, empresaId) {
     const m = (getConfig(empresaId).metodosPago || []).find((x) => x.id === metodoId);
     if (!m) return 0;
@@ -6682,6 +6709,8 @@ NASCAR.Store = (function () {
     grupoDeMetodo: grupoDeMetodo,
     recargoDeMetodo: recargoDeMetodo,
     nombreDeMetodo: nombreDeMetodo,
+    metodosDeSede: metodosDeSede,
+    cuentaDeSede: cuentaDeSede,
     calcularPagoDividido: calcularPagoDividido,
     partesDePago: partesDePago,
     textoPartes: textoPartes,

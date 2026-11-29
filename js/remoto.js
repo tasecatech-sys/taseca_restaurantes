@@ -220,6 +220,10 @@ NASCAR.Remoto = (function () {
       prefijoFactura: u.prefijo_factura || '',
       // Recibe domicilios por la página pública (migración 57; sin la columna, sí)
       domicilioActivo: u.domicilio_activo !== false,
+      // Lo propio de la sede en cada método de pago (migración 65)
+      metodosPago: (u.metodos_pago || []).map((x) => ({
+        id: x.metodo, activo: x.activo !== false, cuenta: x.cuenta || '', titular: x.titular || '',
+      })),
       branding: {
         logo: (logos[u.unidad_id] && logos[u.unidad_id].imagen) || u.logo_url || '',
         color: u.color_marca || '',
@@ -1181,10 +1185,10 @@ NASCAR.Remoto = (function () {
       return rpcAsync('estado_comandas', { p_unidad_id: Number(sucursalId) });
     },
 
-    /* (61) CUENTAS SEMANALES: Nequi, Daviplata… de la empresa (todas las
-       sedes). La base hace todas las cuentas; aquí sólo se pide y se manda. */
-    getCuentasSemana: function (semana) {
-      return rpc('cuentas_semana', { p_semana: semana || null });
+    /* (61/65) CUENTAS SEMANALES: Nequi, Daviplata… de UNA sede. La base
+       hace todas las cuentas; aquí sólo se pide y se manda. */
+    getCuentasSemana: function (semana, sucursalId) {
+      return rpc('cuentas_semana', { p_semana: semana || null, p_unidad: Number(sucursalId) || null });
     },
     configurarSemanaCuentas: function (dia) {
       return rpc('configurar_semana_cuentas', { p_dia: Number(dia) });
@@ -2171,6 +2175,11 @@ NASCAR.Remoto = (function () {
       colorMarca: (u.branding && u.branding.color) || '',
       zonas: (u.zonas || []).map((z) => ({ nombre: z.nombre, costo: Number(z.costo) || 0, min: Number(z.min) || 0 })),
     };
+    // (65) Sólo si la pantalla lo trae: lo que no viene vuelve a ser lo de la empresa
+    if (Array.isArray(u.metodosPago))
+      datos.metodos_pago = u.metodosPago
+        .filter((x) => x.activo === false || String(x.cuenta || '').trim() || String(x.titular || '').trim())
+        .map((x) => ({ metodo: x.id, activo: x.activo !== false, cuenta: x.cuenta || '', titular: x.titular || '' }));
     // El logo sólo viaja si cambió (pesa)
     const logo = (u.branding && u.branding.logo) || '';
     const logoPrevio = (previa && previa.branding && previa.branding.logo) || '';

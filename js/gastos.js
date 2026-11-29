@@ -317,7 +317,9 @@ NASCAR.Gastos = (function () {
     if (gastoId && g.estado !== 'registrado')
       return U.toast('Un gasto ' + g.estado + ' ya no se puede editar.', 'error');
 
-    const metodos = (S.getConfig().metodosPago || []).filter((m) => m.activo || m.id === g.metodoPago);
+    // (65) Se paga desde una cuenta de SU sede
+    const deSede = S.metodosDeSede(g.sucursalId);
+    const metodos = (S.getConfig().metodosPago || []).filter((m) => deSede.some((x) => x.id === m.id) || m.id === g.metodoPago);
     // El gasto es de SU unidad: se registra en la del contexto, no en otra
     const sucursales = S.getSucursales({ todas: true }).filter((s) => Number(s.id) === Number(g.sucursalId));
 

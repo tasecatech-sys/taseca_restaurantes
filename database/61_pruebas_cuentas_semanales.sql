@@ -5,6 +5,9 @@
 
    Se deshace sola. Tiene que salir «TODAS LAS PRUEBAS DE CUENTAS SEMANALES PASARON».
    Monta su propia empresa con dos sedes: no depende de los datos que haya.
+
+   OJO: desde la 65 las cuentas son POR SEDE y estas pruebas (que suman las
+   dos sedes) ya no aplican. Las vigentes: 65_pruebas_metodos_pago_por_sede.sql.
    ============================================================================ */
 \pset pager off
 BEGIN;

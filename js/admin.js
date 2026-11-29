@@ -1319,13 +1319,14 @@
 
     /* Con qué pagó de verdad: los métodos activos de la empresa. Si el del
        pedido ya no está activo, igual se ofrece para poder dejarlo como está. */
-    const metodos = (S.getConfig().metodosPago || []).filter((x) => x.activo || x.id === p.metodoPago);
+    // (65) Los de la sede del pedido, más el suyo aunque ya no se ofrezca
+    const deSede = S.metodosDeSede(p.sucursalId);
+    const metodos = (S.getConfig().metodosPago || []).filter((x) => deSede.some((y) => y.id === x.id) || x.id === p.metodoPago);
     if (!metodos.some((x) => x.id === p.metodoPago)) metodos.unshift({ id: p.metodoPago, nombre: p.metodoPago });
     const nombreCorto = (x) =>
       ({ efectivo: 'Efectivo', transferencia: 'Transferencia', datafono: 'Datáfono' }[x.id] || x.nombre || x.id);
     // Para dividir sólo valen los activos (la base rechaza los demás)
-    const metodosDivididos = (S.getConfig().metodosPago || [])
-      .filter((x) => x.activo)
+    const metodosDivididos = deSede
       .map((x) => ({ id: x.id, nombre: nombreCorto(x) }));
 
     const m = U.modal({

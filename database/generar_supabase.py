@@ -148,6 +148,8 @@ PARTES = [
     ('62_numeracion_por_sede.sql',            'Numeración de facturas por sede (prefijo S2-00001)'),
     ('63_ventas_despues_del_cierre.sql',      'Lo vendido después del cierre va a la jornada siguiente (inventario)'),
     ('64_traslados_entre_sedes.sql',          'Traslados entre sedes: salida en el origen y entrada en el destino'),
+    # Redefine rest.unidades (de la 62), rest.guardar_unidad (de la 12) y las cuentas de la 61.
+    ('65_metodos_pago_por_sede.sql',          'Métodos de pago y cuentas por sede; cuadre semanal por sede'),
 ]
 
 CABECERA = '''/* ============================================================================

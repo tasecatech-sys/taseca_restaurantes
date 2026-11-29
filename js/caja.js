@@ -359,8 +359,9 @@ NASCAR.Caja = (function () {
     return subtotalTicket() + recargoTicket();
   }
 
+  // Los de ESTA sede (migración 65): la que apagó un método no lo cobra
   function metodosActivos() {
-    return (S.getConfig().metodosPago || []).filter((m) => m.activo);
+    return S.metodosDeSede(sucursal());
   }
 
   /* En el mostrador el nombre largo estorba: los de la configuración están
@@ -1609,7 +1610,8 @@ NASCAR.Caja = (function () {
   /* =================================================================
      🏦 CUENTAS SEMANALES (migración 61)
 
-     Nequi, Daviplata, Bre-B… son de la EMPRESA (suman todas las sedes).
+     Nequi, Daviplata, Bre-B… son de cada SEDE (migración 65): cada una
+     cuadra las suyas. El día en que arranca la semana es de la empresa.
      El negocio escoge el día en que las desocupa: ese día arranca la
      semana y se anota la base. Debería haber = base + cobrado − gastos
      pagados desde la cuenta − retiros. Al cerrar se escribe lo que dice
@@ -1617,7 +1619,7 @@ NASCAR.Caja = (function () {
      ================================================================= */
   const DIAS_SEMANA = ['', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
   let semanaCuentas = null; // null = la semana en curso
-  let cuentasCache = null; // { semana, datos, ts }
+  let cuentasCache = null; // { semana, sede, datos, ts }
   let cuentasConectado = false;
 
   function fechaCorta(iso) {
@@ -1632,10 +1634,12 @@ NASCAR.Caja = (function () {
   }
 
   function datosCuentas(forzar) {
-    const vigente = cuentasCache && cuentasCache.semana === semanaCuentas && Date.now() - cuentasCache.ts < 60000;
+    const sede = sucursal();
+    const vigente = cuentasCache && cuentasCache.semana === semanaCuentas && cuentasCache.sede === sede &&
+      Date.now() - cuentasCache.ts < 60000;
     if (!forzar && vigente) return cuentasCache.datos;
-    const datos = S.getCuentasSemana(semanaCuentas);
-    cuentasCache = { semana: semanaCuentas, datos: datos, ts: Date.now() };
+    const datos = S.getCuentasSemana(semanaCuentas, sede);
+    cuentasCache = { semana: semanaCuentas, sede: sede, datos: datos, ts: Date.now() };
     return datos;
   }
 
@@ -1693,7 +1697,7 @@ NASCAR.Caja = (function () {
           '<button class="btn btn--fantasma btn--xs" data-cu-retiro="' + U.esc(c.metodo) + '">+ Retiro</button></span>') +
         '</div>' +
         fila('Base de la semana' + (c.base_registrada ? '' : ' <i class="ambar">(sin registrar)</i>'), U.money(c.base)) +
-        fila('+ Cobrado (todas las sedes)', U.money(c.cobrado)) +
+        fila('+ Cobrado en la sede', U.money(c.cobrado)) +
         fila('− Gastos pagados desde la cuenta', U.money(c.gastos)) +
         fila('− Retiros', U.money(c.retiros)) +
         retiros +
@@ -1716,7 +1720,7 @@ NASCAR.Caja = (function () {
     caja.innerHTML =
       '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:14px 0">' +
       '<div><h3 style="margin:0">🏦 Semana del ' + fechaCorta(d.semana_inicio) + ' al ' + fechaCorta(d.semana_fin) + '</h3>' +
-      '<span class="mini tenue">Empieza los ' + DIAS_SEMANA[d.dia].toLowerCase() + ' · suma todas las sedes · ' +
+      '<span class="mini tenue">Empieza los ' + DIAS_SEMANA[d.dia].toLowerCase() + ' · ' + U.esc(d.unidad || 'esta sede') + ' · ' +
       (cerrada ? '<b class="verde">✅ cerrada</b>' : d.es_actual ? 'en curso' : 'abierta') +
       ' · <a href="#" data-cu-cambiar-dia>cambiar el día</a></span></div>' +
       '<div><button class="btn btn--fantasma btn--xs" data-cu-ir="' + sumarDias(d.semana_inicio, -7) + '">◀ Anterior</button> ' +
@@ -1807,6 +1811,7 @@ NASCAR.Caja = (function () {
     U.unaVez(U.$('[data-si]', m.raiz), '⏳ Guardando…', function () {
       try {
         S.registrarBaseCuenta({
+          unidad: sucursal(),
           metodo: metodo,
           monto: Number(U.$('#cuBase', m.raiz).value || 0),
           motivo: U.$('#cuMotivo', m.raiz) ? U.$('#cuMotivo', m.raiz).value : null,
@@ -1840,6 +1845,7 @@ NASCAR.Caja = (function () {
     U.unaVez(U.$('[data-si]', m.raiz), '⏳ Guardando…', function () {
       try {
         S.registrarRetiroCuenta({
+          unidad: sucursal(),
           metodo: metodo,
           monto: Number(U.$('#cuMonto', m.raiz).value || 0),
           motivo: U.$('#cuMotivoR', m.raiz).value,
@@ -1919,7 +1925,7 @@ NASCAR.Caja = (function () {
         return false;
       }
       try {
-        S.cerrarSemanaCuentas({ semana: d.semana_inicio, saldos: saldos, observacion: U.$('#cuObs', m.raiz).value });
+        S.cerrarSemanaCuentas({ unidad: sucursal(), semana: d.semana_inicio, saldos: saldos, observacion: U.$('#cuObs', m.raiz).value });
       } catch (err) {
         U.toast(err.message, 'error');
         return false;

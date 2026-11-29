@@ -522,12 +522,14 @@
     /* Cómo se paga: los métodos activos de ESTA empresa, y las cuentas que
        tenga registradas. Sin métodos, el paso no promete nada. */
     const comoSeLlama = { efectivo: 'Efectivo', datafono: 'Datáfono', transferencia: 'Transferencia' };
-    const metodos = (cfg.metodosPago || [])
-      .filter((m) => m.activo)
+    const metodos = S.metodosDeSede(unidadPortal || null)
       .map((m) => comoSeLlama[m.id] || m.nombre);
-    const cuentas = ['nequi', 'daviplata', 'bancolombia']
-      .filter((c) => ((cfg.pago || {})[c] || '').trim())
-      .map((c) => c.charAt(0).toUpperCase() + c.slice(1));
+    // (65) Las cuentas de la sede del enlace, y sólo de los métodos que ofrece
+    const enSede = S.metodosDeSede(unidadPortal || null).map((m) => m.id);
+    const cuentas = [['nequi', 'Nequi'], ['daviplata', 'Daviplata'], ['transferencia', 'Bancolombia']]
+      .filter((c) => (c[0] === 'transferencia' || enSede.indexOf(c[0]) >= 0) &&
+                     S.cuentaDeSede(unidadPortal || null, c[0]).numero)
+      .map((c) => c[1]);
     const pagos = metodos.length
       ? metodos.join(', ') + (cuentas.length ? ' (' + cuentas.join(' / ') + ')' : '') + '.'
       : '';
@@ -1161,29 +1163,32 @@
   /* A qué cuenta transfiere el cliente. Se enseña la del método que
      ELIGIÓ, no las tres: antes había que leer la lista entera para
      encontrar la suya, y era fácil pagar a la que no era. */
-  function cuentasDe(metodoId, P) {
+  /* (65) La cuenta es la de la SEDE del pedido: cada sede puede recibir
+     en la suya. Sin cuenta propia, la de la empresa. */
+  function cuentasDe(metodoId, sedeId) {
     const linea = (nombre, valor) =>
       valor ? '<div class="linea"><span class="tenue">' + U.esc(nombre) + '</span><b>' +
               U.esc(valor) + '</b></div>' : '';
+    const nombres = { nequi: 'Nequi', daviplata: 'Daviplata', breb: 'Llave Bre-B', transferencia: 'Bancolombia' };
+    const cuenta = (id) => S.cuentaDeSede(sedeId, id);
 
-    const propia = { nequi: ['Nequi', P.nequi],
-                     daviplata: ['Daviplata', P.daviplata],
-                     breb: ['Llave Bre-B', P.breb] }[metodoId];
-    if (propia && propia[1]) return linea(propia[0], propia[1]);
+    const elegida = metodoId !== 'transferencia' && nombres[metodoId] ? cuenta(metodoId) : null;
+    if (elegida && elegida.numero)
+      return linea(nombres[metodoId], elegida.numero) + linea('Titular', elegida.titular);
 
     /* El genérico —o uno cuya cuenta no esté configurada— enseña todas
        las que haya: más vale de más que dejar al cliente sin a dónde
        pagar. */
-    return linea('Nequi', P.nequi) + linea('Daviplata', P.daviplata) +
-           linea('Llave Bre-B', P.breb) + linea('Bancolombia', P.bancolombia);
+    return Object.keys(nombres).map((id) => linea(nombres[id], cuenta(id).numero)).join('') +
+           linea('Titular', cuenta(metodoId).titular);
   }
 
   function pintarPasoPago() {
     const cfg = S.getConfig();
     const P = cfg.pago;
 
-    // Sólo los métodos que administración dejó activos
-    const metodos = (cfg.metodosPago || []).filter((m) => m.activo);
+    // Sólo los métodos que administración dejó activos EN ESTA SEDE (65)
+    const metodos = S.metodosDeSede(borrador.sucursalId);
     if (!metodos.some((m) => m.id === borrador.metodoPago)) {
       borrador.metodoPago = metodos.length ? metodos[0].id : 'efectivo';
     }
@@ -1219,8 +1224,7 @@
       if (esTransferencia(borrador.metodoPago)) {
         d.innerHTML =
           '<div class="caja-datos">' +
-          cuentasDe(borrador.metodoPago, P) +
-          '<div class="linea"><span class="tenue">Titular</span><b>' + U.esc(P.titular) + '</b></div>' +
+          cuentasDe(borrador.metodoPago, borrador.sucursalId) +
           '</div>' +
           '<label class="campo"><span>Número de referencia o comprobante</span>' +
           '<input class="input" id="fReferencia" placeholder="Últimos 6 dígitos del comprobante" value="' + U.esc(borrador.referencia) + '"></label>' +
