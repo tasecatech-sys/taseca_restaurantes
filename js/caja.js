@@ -41,7 +41,8 @@ NASCAR.Caja = (function () {
   /* Lo que se está vendiendo ahora mismo. Vive sólo mientras la pantalla
      está abierta: una venta a medias no se guarda en ninguna parte. */
   let ticket = [];
-  let vista = 'vender';        // 'vender' | 'cobrar'
+  let vista = 'vender';        // 'vender' | 'cobrar' | 'misventas' | …
+  let mvDia = 'hoy';           // Mis ventas: 'hoy' | 'ayer'
 
   /* Con cuánto paga el cliente, en el mostrador. Vive aquí y no dentro de
      pintarTicket porque el ticket se repinta con cada «+» y lo escrito no
@@ -207,6 +208,22 @@ NASCAR.Caja = (function () {
       const v = e.target.closest('[data-caja-ver]');
       if (v) return ctx.ver(v.dataset.cajaVer);
     });
+
+    /* 📋 Mis ventas: jornada, de quién, búsqueda y el detalle de una */
+    const mv = $('#cajaMisVentasVista');
+    if (mv) {
+      mv.addEventListener('click', function (e) {
+        const d = e.target.closest('[data-mv-dia]');
+        if (d) {
+          mvDia = d.dataset.mvDia;
+          return pintarMisVentas();
+        }
+        const v = e.target.closest('[data-mv-ver]');
+        if (v) ctx.ver(v.dataset.mvVer);
+      });
+      $('#mvQuien').addEventListener('change', pintarMisVentas);
+      $('#mvBuscar').addEventListener('input', pintarMisVentas);
+    }
 
     /* 🍳 Cocina con comanda: listo, reimprimir y la estación de este equipo */
     const coc = $('#cajaCocinaVista');
@@ -957,6 +974,102 @@ NASCAR.Caja = (function () {
           ? 'Todo lo de esta sede ya está pagado.'
           : 'Ningún pedido coincide con los filtros.') +
         '</p></div>';
+  }
+
+  /* =================================================================
+     📋 MIS VENTAS
+
+     La lista de facturas de la jornada (hoy o ayer), para que quien
+     vende compruebe que no se le quedó ninguna. A propósito NO suma nada:
+     ni total vendido ni por método; eso vive en «Ventas», en Dinero.
+     Cada factura sí lleva su valor, que es como se reconoce en el papel.
+     ================================================================= */
+  function jornadaMisVentas() {
+    const hoy = S.hoyOperativo();
+    if (mvDia !== 'ayer') return hoy;
+    const d = new Date(hoy + 'T12:00:00');
+    d.setDate(d.getDate() - 1);
+    return S.aISO(d);
+  }
+
+  function esMia(p) {
+    const yo = A.firma().usuarioId;
+    return yo != null && p.usuarioId != null && String(p.usuarioId) === String(yo);
+  }
+
+  function textoProductos(p) {
+    return (p.items || [])
+      .map((it) => (it.cantidad > 1 ? it.cantidad + '× ' : '') + it.nombre)
+      .join(', ');
+  }
+
+  function textoPago(p) {
+    const corto = (id) => nombreCorto({ id: id, nombre: S.nombreDeMetodo(id) });
+    return p.pagos && p.pagos.length > 1
+      ? p.pagos.map((x) => corto(x.metodo)).join(' + ')
+      : corto(p.metodoPago);
+  }
+
+  function estadoMisVentas(p) {
+    if (p.estado === 'anulado') return '<span class="badge badge--rojo">Anulada</span>';
+    if (p.estado === 'cancelado') return '<span class="badge badge--rojo">Cancelada</span>';
+    if (p.estadoPago !== 'confirmado')
+      return p.estadoPago === 'rechazado'
+        ? '<span class="badge badge--rojo">Pago rechazado</span>'
+        : '<span class="badge badge--ambar">Sin cobrar</span>';
+    if (p.estado === 'entregado') return '<span class="badge badge--verde">Cobrada</span>';
+    return '<span class="badge badge--linea">Cobrada · ' + U.esc(S.ETIQUETA_ESTADO[p.estado] || p.estado) + '</span>';
+  }
+
+  function pintarMisVentas() {
+    const dia = jornadaMisVentas();
+    U.$$('[data-mv-dia]', ctx.raiz).forEach(function (b) {
+      b.classList.toggle('btn--azul', b.dataset.mvDia === mvDia);
+      b.classList.toggle('btn--fantasma', b.dataset.mvDia !== mvDia);
+    });
+
+    /* Sin usuario identificado no hay «mías»: se ven las de la sede */
+    const sinFirma = A.firma().usuarioId == null;
+    const sel = $('#mvQuien');
+    if (sinFirma) sel.value = 'todas';
+    sel.disabled = sinFirma;
+    const soloMias = sel.value === 'mias';
+
+    const plano = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const q = plano($('#mvBuscar').value.trim());
+
+    const lista = S.getPedidos({ sucursalId: sucursal(), fecha: dia, porJornada: true })
+      .filter((p) => !soloMias || esMia(p))
+      .filter((p) => !q || plano(p.codigo).indexOf(q) >= 0 || plano(textoProductos(p)).indexOf(q) >= 0);
+
+    const anuladas = lista.filter((p) => p.estado === 'anulado' || p.estado === 'cancelado').length;
+    $('#mvCuenta').textContent = lista.length
+      ? lista.length + (lista.length === 1 ? ' factura' : ' facturas') +
+        (anuladas ? ' (' + anuladas + ' anulada' + (anuladas === 1 ? '' : 's') + ')' : '') +
+        (soloMias ? (lista.length === 1 ? ' registrada' : ' registradas') + ' por ti' : ' de la sede') + '.'
+      : '';
+
+    $('#mvLista').innerHTML = lista.length
+      ? lista.map(function (p) {
+          const fuera = p.estado === 'anulado' || p.estado === 'cancelado';
+          return (
+            '<tr data-mv-ver="' + p.id + '" style="cursor:pointer' + (fuera ? ';opacity:.6' : '') + '">' +
+            '<td><b class="mono">' + U.esc(p.codigo) + '</b></td>' +
+            '<td class="mini tenue nowrap">' + U.hora(p.creado) + '</td>' +
+            '<td class="mini">' + quienEs(p) +
+            (!soloMias && p.usuarioNombre ? '<br><span class="tenue">' + U.esc(p.usuarioNombre) + '</span>' : '') + '</td>' +
+            '<td class="mini">' + U.esc(textoProductos(p)) + '</td>' +
+            '<td class="mini">' + U.esc(textoPago(p)) + '</td>' +
+            '<td class="derecha num"' + (fuera ? ' style="text-decoration:line-through"' : '') + '>' + U.money(p.total) + '</td>' +
+            '<td>' + estadoMisVentas(p) + '</td>' +
+            '</tr>'
+          );
+        }).join('')
+      : '<tr><td colspan="7"><div class="vacio" style="border:0">' +
+        (q ? 'Ninguna factura coincide con la búsqueda.'
+           : soloMias ? 'No has registrado ventas en esta jornada.'
+           : 'No hay ventas en esta jornada.') +
+        '</div></td></tr>';
   }
 
   /* =================================================================
@@ -1834,6 +1947,10 @@ NASCAR.Caja = (function () {
           '🛵 Domiciliarios' + (deudaDomiciliarios() ? ' <b>' + U.money(deudaDomiciliarios()) + '</b>' : '') + '</button>'
         : '');
 
+    if ($('#cajaMisVentasVista'))
+      $('#cajaSub').innerHTML +=
+        '<button class="sub-tab' + (vista === 'misventas' ? ' is-activo' : '') + '" data-caja-vista="misventas">📋 Mis ventas</button>';
+
     // (61) Cuentas semanales: quien ve la caja (informe) o registra su base
     const conCuentas = !!$('#cajaCuentasVista') && (A.puede('informe') || A.puede('base_caja'));
     if (!conCuentas && vista === 'cuentas') vista = 'cobrar';
@@ -1856,8 +1973,11 @@ NASCAR.Caja = (function () {
     if ($('#cajaDomiciliariosVista')) $('#cajaDomiciliariosVista').classList.toggle('oculto', vista !== 'domiciliarios');
     if ($('#cajaCocinaVista')) $('#cajaCocinaVista').classList.toggle('oculto', vista !== 'cocina');
     if ($('#cajaCuentasVista')) $('#cajaCuentasVista').classList.toggle('oculto', vista !== 'cuentas');
+    if ($('#cajaMisVentasVista')) $('#cajaMisVentasVista').classList.toggle('oculto', vista !== 'misventas');
 
-    if (vista === 'cuentas') {
+    if (vista === 'misventas') {
+      pintarMisVentas();
+    } else if (vista === 'cuentas') {
       pintarCuentas(false);
     } else if (vista === 'cocina') {
       pintarCocina();

@@ -412,6 +412,38 @@
       <div id="cajaCuentasVista" class="oculto">
         <div id="cajaCuentas"></div>
       </div>
+
+      <!-- Mis ventas · la lista de facturas de la jornada, para revisar que
+           no se quedó ninguna por registrar. Sólo la lista: sin totales de
+           lo vendido (eso es de «Ventas», en Dinero). -->
+      <div id="cajaMisVentasVista" class="oculto">
+        <p class="mini tenue" style="margin:14px 0 0">
+          Las facturas de la jornada, de la última a la primera. Sirve para comprobar que
+          ninguna venta se quedó sin registrar. Toca una para ver su detalle.
+        </p>
+        <div class="barra-herramientas">
+          <button class="btn btn--azul btn--sm" data-mv-dia="hoy">Hoy</button>
+          <button class="btn btn--fantasma btn--sm" data-mv-dia="ayer">Ayer</button>
+          <label class="campo"><span>Quién la registró</span>
+            <select class="select" id="mvQuien">
+              <option value="mias">Sólo las mías</option>
+              <option value="todas">Todas las de la sede</option>
+            </select>
+          </label>
+          <label class="campo"><span>Buscar</span>
+            <input class="input" id="mvBuscar" placeholder="Factura o producto…" autocomplete="off"></label>
+        </div>
+        <p class="mini tenue" id="mvCuenta" style="margin:-6px 0 10px"></p>
+        <div class="tabla-wrap">
+          <table class="tabla">
+            <thead>
+              <tr><th>Factura</th><th>Hora</th><th>Tipo</th><th>Productos</th>
+                  <th>Pago</th><th class="derecha">Valor</th><th>Estado</th></tr>
+            </thead>
+            <tbody id="mvLista"></tbody>
+          </table>
+        </div>
+      </div>
     </section>
 
     <!-- ---------- PEDIDOS ---------- -->
