@@ -55,13 +55,17 @@
      a otra, y la lista de locales muestra sólo ésta. Así el cliente no se
      confunde y el domicilio no le llega a la sede que no es. Sin él, el
      portal sigue como siempre (se escoge el local). El panel no cambia. */
-  const sedeFija = sedeFijaDeURL();
+  const sedePedida = sedeDeURL();
+  const sedeFija = sedePedida && S.getSucursales().some((s) => Number(s.id) === sedePedida) ? sedePedida : null;
+  /* Un enlace con una sede que NO es de esta empresa (otra empresa en la
+     ruta, o una sede que ya no existe): antes caía callado en la primera
+     sede y parecía que todos los enlaces llevaban al mismo sitio. Ahora se
+     dice, y se ofrecen las sedes que sí hay. */
+  const sedeErrada = !!sedePedida && !sedeFija;
 
-  function sedeFijaDeURL() {
+  function sedeDeURL() {
     const m = /\/sede\/(\d+)\/?$/.exec(location.pathname || '');
-    const id = Number(m ? m[1] : U.paramURL('sede', null));
-    if (!id) return null;
-    return S.getSucursales().some((s) => Number(s.id) === id) ? id : null;
+    return Number(m ? m[1] : U.paramURL('sede', null)) || null;
   }
 
   /* EL ENLACE GENERAL NO TOMA PEDIDOS si la empresa tiene más de una sede:
@@ -82,17 +86,24 @@
 
   function pedirEleccionDeSede() {
     const sedes = S.getSucursales();
-    if (sedeFija || sedes.length < 2) return false;
+    if (sedeFija || (sedes.length < 2 && !sedeErrada)) return false;
+    const empresa = (S.getEmpresaActual && S.getEmpresaActual()) || {};
     const fondo = document.createElement('div');
     fondo.className = 'modal-fondo is-in';
     fondo.setAttribute('role', 'dialog');
     fondo.setAttribute('aria-modal', 'true');
     fondo.innerHTML =
       '<div class="modal" style="max-width:560px">' +
-      '<header class="modal__head"><h3>¿Desde qué sede quieres pedir?</h3></header>' +
+      '<header class="modal__head"><h3>' +
+      (sedeErrada ? 'Este enlace no es de una sede de ' + U.esc(empresa.nombre || 'este restaurante')
+                  : '¿Desde qué sede quieres pedir?') + '</h3></header>' +
       '<div class="modal__body">' +
-      '<p class="mini tenue" style="margin-top:0">Cada sede tiene su propio enlace, su carta y sus zonas de domicilio. ' +
-      'Escoge la que te queda más cerca.</p>' +
+      (sedeErrada
+        ? '<p class="mini" style="margin-top:0">La sede ' + U.esc(String(sedePedida)) + ' no existe aquí: ' +
+          'revisa que el enlace sea el que te compartió el restaurante. ' +
+          (sedes.length > 1 ? 'Estas son sus sedes:' : 'Esta es su sede:') + '</p>'
+        : '<p class="mini tenue" style="margin-top:0">Cada sede tiene su propio enlace, su carta y sus zonas de domicilio. ' +
+          'Escoge la que te queda más cerca.</p>') +
       sedes.map((s) =>
         '<a class="caja-datos" href="' + U.esc(enlaceDeSede(s.id)) + '" ' +
         'style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:10px;text-decoration:none;color:inherit">' +
@@ -1972,7 +1983,7 @@
     conectarEventos();
     pintarCarrito();
     U.iniciarComunes();
-    pedirEleccionDeSede(); // varias sedes y sin enlace de sede: que escoja una
+    pedirEleccionDeSede(); // varias sedes sin enlace de sede, o enlace de una sede que no es de aquí
 
     /* Si el panel cambia algo —carta, precios, sucursales, datos del
        restaurante— la página pública se actualiza sola. */
