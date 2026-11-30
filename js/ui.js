@@ -619,19 +619,32 @@ NASCAR.UI = (function () {
      CARRITO
      Se guarda en sessionStorage con una clave por contexto, para que
      el carrito de una mesa no se mezcle con el de domicilio.
+
+     `esValido(item)` (opcional): lo que no lo cumpla se descarta al leer.
+     El portal lo usa para que un carrito nunca lleve productos de una
+     sede de OTRA empresa (dos restaurantes abiertos en la misma pestaña
+     compartían el carrito, y el pedido salía para el primero).
      --------------------------------------------------------------- */
-  function Carrito(clave) {
+  function Carrito(clave, esValido) {
     const K = 'nascar.carrito.' + clave;
     const suscriptores = [];
     let respaldo = null; // si sessionStorage está bloqueado (archivo local, incógnito)
 
     function leer() {
-      if (respaldo) return respaldo;
-      try {
-        return JSON.parse(sessionStorage.getItem(K)) || [];
-      } catch (e) {
-        return [];
+      let items;
+      if (respaldo) items = respaldo;
+      else {
+        try {
+          items = JSON.parse(sessionStorage.getItem(K)) || [];
+        } catch (e) {
+          items = [];
+        }
       }
+      if (esValido && items.some((x) => !esValido(x))) {
+        items = items.filter(esValido);
+        try { sessionStorage.setItem(K, JSON.stringify(items)); } catch (e) { respaldo = items; }
+      }
+      return items;
     }
     function guardar(items) {
       try {

@@ -22,7 +22,19 @@
   const $ = (sel) => U.$(sel, RAIZ);
   const $$ = (sel) => U.$$(sel, RAIZ);
 
-  const carrito = U.Carrito('domicilio');
+  /* El carrito es de ESTA empresa: con su código en la clave, y sin nada
+     que no sea de una de sus sedes. Antes la clave era la misma para todos
+     los restaurantes: quien abría dos portales en la misma pestaña llevaba
+     el carrito del primero al segundo, y el pedido salía para el primero. */
+  const empresaPortal = (NASCAR.BACKEND && NASCAR.BACKEND.empresa) ||
+    (S.empresaActivaId ? S.empresaActivaId() : '') || 'local';
+  const carrito = U.Carrito('domicilio.' + empresaPortal, function (it) {
+    // Se pregunta cada vez: las sedes pueden llegar después de crear el carrito
+    const propias = S.getSucursales({ todas: true }).map((s) => Number(s.id));
+    return !it.sucursalId || !propias.length || propias.indexOf(Number(it.sucursalId)) >= 0;
+  });
+  // El de antes (clave sin empresa) ya no se lee: se borra para no dejarlo colgado
+  try { sessionStorage.removeItem('nascar.carrito.domicilio'); } catch (e) { /* sin almacenamiento */ }
 
   let categoriaActiva = 'todos';
   let paso = 'carrito'; // carrito | datos | pago | listo
