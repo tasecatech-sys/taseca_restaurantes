@@ -271,6 +271,8 @@ NASCAR.Remoto = (function () {
       prefijoFactura: u.prefijo_factura || '',
       // Recibe domicilios por la página pública (migración 57; sin la columna, sí)
       domicilioActivo: u.domicilio_activo !== false,
+      // Pedido mínimo del domicilio, uno por sede (migración 71)
+      pedidoMinimo: n(u.pedido_minimo_domicilio),
       // Lo propio de la sede en cada método de pago (migración 65)
       metodosPago: (u.metodos_pago || []).map((x) => ({
         id: x.metodo, activo: x.activo !== false, cuenta: x.cuenta || '', titular: x.titular || '',
@@ -332,6 +334,7 @@ NASCAR.Remoto = (function () {
       imagen: p.imagen_url || '',
       requierePreparacion: p.requiere_preparacion !== false,
       soloPersonal: p.solo_personal === true,
+      maximo: n(p.maximo_por_pedido), // (71) tope por pedido; 0 = sin tope
       // (58) Lo que se elige al venderlo: la gaseosa del combo
       cambios: (p.cambios || []).map((c) => ({
         de: c.de,
@@ -626,6 +629,7 @@ NASCAR.Remoto = (function () {
       redes: { instagram: e.instagram_url || '', facebook: e.facebook_url || '' },
       tiempos: { mesa: e.tiempo_mesa || '', domicilio: e.tiempo_domicilio || '' },
       horaCorteOperativa: n(e.hora_corte_operativa),
+      maximosActivos: e.maximos_activos === true, // (71)
     };
   }
 
@@ -2310,6 +2314,7 @@ NASCAR.Remoto = (function () {
       colorMarca: (u.branding && u.branding.color) || '',
       zonas: (u.zonas || []).map((z) => ({ nombre: z.nombre, costo: Number(z.costo) || 0, min: Number(z.min) || 0 })),
     };
+    if (u.pedidoMinimo !== undefined) datos.pedidoMinimo = Math.max(0, Number(u.pedidoMinimo) || 0); // (71)
     // (65) Sólo si la pantalla lo trae: lo que no viene vuelve a ser lo de la empresa
     if (Array.isArray(u.metodosPago))
       datos.metodos_pago = u.metodosPago
@@ -2570,6 +2575,13 @@ NASCAR.Remoto = (function () {
       }
       cargarCatalogo();
       return S.getConfig();
+    },
+
+    // (71) Máximo por producto: se prende por empresa
+    configurarMaximos: function (activo) {
+      rpc('configurar_maximos', { p_activo: !!activo });
+      cargarCatalogo();
+      return !!activo;
     },
 
     /* 🧹 Ajustes → facturas de prueba. En la base todas tienen el código

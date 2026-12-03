@@ -390,11 +390,13 @@
 
         ((s.zonas || []).length && recibeDomicilios(s)
           ? '<div class="zonas"><h4>Zonas de domicilio</h4>' +
+            (S.pedidoMinimo(s)
+              ? '<div class="zona"><span class="tenue mini">Pedido mínimo</span><b>' + U.money(S.pedidoMinimo(s)) + '</b></div>'
+              : '') +
             s.zonas
               .map(
                 (z) =>
-                  '<div class="zona"><span>' + U.esc(z.nombre) +
-                  ' <span class="tenue mini">(mín. ' + U.money(z.min) + ')</span></span>' +
+                  '<div class="zona"><span>' + U.esc(z.nombre) + '</span>' +
                   '<b>' + U.money(z.costo) + '</b></div>'
               )
               .join('') +
@@ -675,6 +677,8 @@
         'Tu pedido es de ' + U.sucursal(fijada).nombre + '. Cada pedido sale de una sola unidad.',
         'error'
       );
+
+    if (!U.cabeEnPedido(carrito.items(), p.id, p.nombre)) return;
 
     // (58) Si deja elegir (la gaseosa del combo), el cliente elige primero
     U.elegirCambios(p, function (r) {
@@ -969,7 +973,7 @@
       caja.innerHTML =
         '<div class="barrio-elegido">' +
         '<div><b>📍 ' + U.esc(z.nombre) + '</b><br><span class="mini tenue">Domicilio ' + U.money(z.costo) +
-        (z.min ? ' · pedido mínimo ' + U.money(z.min) : '') + '</span></div>' +
+        (S.pedidoMinimo(suc) ? ' · pedido mínimo ' + U.money(S.pedidoMinimo(suc)) : '') + '</span></div>' +
         '<button type="button" class="btn btn--fantasma btn--xs" data-barrio-cambiar>Cambiar</button></div>';
       return;
     }
@@ -1152,14 +1156,14 @@
   function revisarMinimo() {
     const aviso = $('#avisoMinimo');
     if (!aviso) return;
-    const z = zonaActual();
-    if (!z) return (aviso.innerHTML = '');
-    const falta = z.min - carrito.subtotal();
+    // (71) El mínimo es de la sede, no del barrio. Quien recoge no tiene.
+    const minimo = esRecoger() ? 0 : S.pedidoMinimo(borrador.sucursalId);
+    const falta = minimo - carrito.subtotal();
     aviso.innerHTML =
       falta > 0
-        ? '<div class="caja-datos" style="border-color:var(--rojo)"><b class="rojo">Pedido mínimo para ' +
-          U.esc(z.nombre) + ': ' + U.money(z.min) + '</b>' +
-          '<p class="mini tenue" style="margin:4px 0 0">Te faltan ' + U.money(falta) + ' para poder despachar a esta zona.</p></div>'
+        ? '<div class="caja-datos" style="border-color:var(--rojo)"><b class="rojo">Pedido mínimo a domicilio: ' +
+          U.money(minimo) + '</b>' +
+          '<p class="mini tenue" style="margin:4px 0 0">Te faltan ' + U.money(falta) + ' en productos (el domicilio no cuenta).</p></div>'
         : '';
   }
 
@@ -1500,9 +1504,10 @@
         errores.push('Elige tu barrio de entrega.');
       if (borrador.direccion.length < 8) errores.push('Escribe la dirección completa.');
 
-      const z = zonaActual();
-      if (z && carrito.subtotal() < z.min)
-        errores.push('El pedido mínimo para ' + z.nombre + ' es ' + U.money(z.min) + '.');
+      const minimo = S.pedidoMinimo(borrador.sucursalId);
+      if (carrito.subtotal() < minimo)
+        errores.push('El pedido mínimo a domicilio es ' + U.money(minimo) + ': te faltan ' +
+          U.money(minimo - carrito.subtotal()) + '.');
     }
 
     if (errores.length) {
@@ -1924,7 +1929,11 @@
     // Controles dentro del carrito
     $('#carrito').addEventListener('click', function (e) {
       const mas = e.target.closest('[data-mas]');
-      if (mas) return carrito.cambiarCantidad(Number(mas.dataset.mas), 1);
+      if (mas) {
+        const it = carrito.items()[Number(mas.dataset.mas)];
+        if (it && !U.cabeEnPedido(carrito.items(), it.refId, it.nombre)) return;
+        return carrito.cambiarCantidad(Number(mas.dataset.mas), 1);
+      }
 
       const menos = e.target.closest('[data-menos]');
       if (menos) return carrito.cambiarCantidad(Number(menos.dataset.menos), -1);

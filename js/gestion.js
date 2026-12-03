@@ -475,6 +475,13 @@ NASCAR.Gestion = (function () {
 
         '<label class="campo"><span>Orden de aparición</span>' +
         '<input class="input" type="number" min="0" step="10" id="pOrden" value="' + Number(p.orden) + '"></label>' +
+
+        // (71) Sólo si la empresa usa máximos por pedido
+        (S.getConfig().maximosActivos
+          ? '<label class="campo"><span>Máximo por pedido</span>' +
+            '<input class="input" type="number" min="0" max="99" step="1" id="pMaximo" value="' + (Number(p.maximo) || '') +
+            '" placeholder="Sin máximo"></label>'
+          : '') +
         '</div>' +
 
         bloqueFoto(p) +
@@ -522,6 +529,7 @@ NASCAR.Gestion = (function () {
     U.$('#pSi', m.raiz).onclick = function () {
       try {
         S.guardarPlatoCarta({
+          maximo: U.$('#pMaximo', m.raiz) ? Number(U.$('#pMaximo', m.raiz).value) || 0 : Number(p.maximo) || 0,
           id: p.id || undefined,
           codigo: U.$('#pCodigo', m.raiz).value.trim(),
           nombre: U.$('#pNombre', m.raiz).value.trim(),
@@ -1727,7 +1735,11 @@ NASCAR.Gestion = (function () {
         ? ''
         : campo('cfgPin', 'PIN general de respaldo', c.pinAdmin,
                 'Sirve si se pierden los usuarios. Los usuarios tienen su propio PIN.')) +
-      '</div>';
+      '</div>' +
+      '<label class="op" style="cursor:' + (puedeLocal ? 'pointer' : 'default') + '">' +
+      '<input type="checkbox" id="cfgMaximos"' + (c.maximosActivos ? ' checked' : '') + (puedeLocal ? '' : ' disabled') + '>' +
+      '<div><b>Máximo por producto</b><span>Permite poner en cada producto cuántos se pueden pedir como máximo en un mismo ' +
+      'pedido (Carta › editar producto). Vale en el portal, en mesa y en caja.</span></div></label>';
 
     $('#btnGuardarConfig').classList.toggle('oculto', !puedeLocal);
     $('#avisoPermisoConfig').innerHTML = puedeLocal
@@ -1768,6 +1780,8 @@ NASCAR.Gestion = (function () {
       },
       tiempos: { mesa: v('cfgTiempoMesa'), domicilio: v('cfgTiempoDomicilio') },
     });
+    const maximos = $('#cfgMaximos');
+    if (maximos && maximos.checked !== !!S.getConfig().maximosActivos) S.configurarMaximos(maximos.checked);
 
     U.toast('Configuración guardada. Ya se ve en la página pública.');
     avisarCambio();
@@ -2113,8 +2127,6 @@ NASCAR.Gestion = (function () {
       '<input class="input crece" data-z-nombre placeholder="Nombre de la zona" value="' + U.esc(z.nombre || '') + '">' +
       '<input class="input" type="number" min="0" step="500" data-z-costo placeholder="Costo" ' +
       'value="' + Number(z.costo || 0) + '" style="width:110px">' +
-      '<input class="input" type="number" min="0" step="1000" data-z-min placeholder="Mínimo" ' +
-      'value="' + Number(z.min || 0) + '" style="width:110px">' +
       '<button class="btn btn--fantasma btn--xs" data-quitar-zona="' + i + '" ' +
       'style="border-color:var(--rojo);color:var(--rojo-claro)">✕</button></div>';
 
@@ -2203,10 +2215,13 @@ NASCAR.Gestion = (function () {
         '</div>' +
         '<label class="campo"><span>Enlace del mapa</span>' +
         '<input class="input" id="scMapa" value="' + U.esc(s.mapa || '') + '" placeholder="https://maps.google.com/?q=…"></label>' +
+        '<label class="campo"><span>Pedido mínimo a domicilio</span>' +
+        '<input class="input" type="number" min="0" step="1000" id="scMinimo" value="' + (Number(s.pedidoMinimo) || 0) + '">' +
+        '<span class="mini tenue">Vale para todos los barrios. Cuenta sólo los productos, sin el domicilio. 0 = sin mínimo.</span></label>' +
         '<div class="campo"><span>Zonas de domicilio</span>' +
         '<div class="fila mini tenue" style="gap:8px;margin-bottom:6px">' +
         '<span class="crece">Zona</span><span style="width:110px">Costo</span>' +
-        '<span style="width:110px">Pedido mínimo</span><span style="width:32px"></span></div>' +
+        '<span style="width:32px"></span></div>' +
         '<div id="scZonas">' + (s.zonas || []).map(filaZona).join('') + '</div>' +
         '<button class="btn btn--fantasma btn--xs mt-8" id="scAddZona">+ Agregar zona</button></div>' +
         '<div class="campo"><span>Métodos de pago y cuentas de esta sede</span>' +
@@ -2271,7 +2286,7 @@ NASCAR.Gestion = (function () {
           return {
             nombre: f.querySelector('[data-z-nombre]').value.trim(),
             costo: Number(f.querySelector('[data-z-costo]').value) || 0,
-            min: Number(f.querySelector('[data-z-min]').value) || 0,
+            min: 0, // (71) el mínimo es de la sede
           };
         })
         .filter((z) => z.nombre);
@@ -2307,6 +2322,7 @@ NASCAR.Gestion = (function () {
           mesas: Number(U.$('#scMesas', m.raiz).value) || 0,
           color: U.$('#scColor', m.raiz).value,
           zonas: zonas,
+          pedidoMinimo: Math.max(0, Number(U.$('#scMinimo', m.raiz).value) || 0),
           metodosPago: metodosPago,
           branding: { logo: logo, color: color },
         });

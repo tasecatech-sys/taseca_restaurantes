@@ -343,6 +343,7 @@ NASCAR.Caja = (function () {
   function agregar(refId) {
     const p = carta().find((x) => x.id === refId);
     if (!p) return;
+    if (!U.cabeEnPedido(ticket, p.id, p.nombre)) return; // (71)
     /* (58) Si el producto deja elegir (la gaseosa del combo), primero se
        pregunta. El mismo combo con otra gaseosa es otra línea. */
     U.elegirCambios(p, function (r) {
@@ -365,6 +366,7 @@ NASCAR.Caja = (function () {
 
   function cambiar(i, delta) {
     if (!ticket[i]) return;
+    if (delta > 0 && !U.cabeEnPedido(ticket, ticket[i].refId, ticket[i].nombre)) return; // (71)
     ticket[i].cantidad += delta;
     if (ticket[i].cantidad <= 0) ticket.splice(i, 1);
     pintarTicket();
@@ -784,6 +786,9 @@ NASCAR.Caja = (function () {
     if (String(datosDom.direccion || '').trim().length < 8) return falla('Escribe la dirección completa.');
     if (zonasDeSede().length && !zona && !datosDom.aMano)
       return falla('Escoge el barrio o escribe el valor del domicilio.');
+    const minimo = S.pedidoMinimo(sucursal()); // (71) uno por sede
+    if (subtotalTicket() < minimo)
+      return falla('El pedido mínimo a domicilio es ' + U.money(minimo) + ': faltan ' + U.money(minimo - subtotalTicket()) + '.');
 
     if (!claveVenta) claveVenta = U.claveEnvio();
     const firma = A.firma();

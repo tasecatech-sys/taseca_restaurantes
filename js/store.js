@@ -1283,6 +1283,27 @@ NASCAR.Store = (function () {
     return getConfig(eid);
   }
 
+  /* ---- Máximo por producto y mínimo del domicilio (migración 71) ----
+     El máximo es opcional por empresa: apagado, ningún tope cuenta aunque
+     el producto lo tenga escrito. */
+  function configurarMaximos(activo) {
+    guardarConfig({ maximosActivos: !!activo });
+    return !!activo;
+  }
+
+  function maximoPorPedido(refId, empresaId) {
+    const eid = empresaId || empresaActivaId();
+    if (!getConfig(eid).maximosActivos) return 0;
+    const p = soloDeEmpresa(cartaGuardada(), eid).find((x) => x.id === refId);
+    return p ? Math.max(0, Math.round(Number(p.maximo) || 0)) : 0;
+  }
+
+  // El pedido mínimo es de la SEDE (en productos); 0 = sin mínimo
+  function pedidoMinimo(sucursalOId) {
+    const s = sucursalOId && typeof sucursalOId === 'object' ? sucursalOId : getSucursal(sucursalOId);
+    return Math.max(0, Number(s && s.pedidoMinimo) || 0);
+  }
+
   function restablecerConfig(empresaId) {
     const eid = empresaId || empresaActivaId();
     const todas = leer(K.config, {}) || {};
@@ -1655,6 +1676,8 @@ NASCAR.Store = (function () {
       /* «Solo personal»: lo venden mesero y caja, pero el cliente no lo ve
          (p. ej. una bebida en botella de vidrio). */
       soloPersonal: p.soloPersonal === true,
+      // (71) Tope de unidades por pedido; 0 = sin tope
+      maximo: Math.max(0, Math.round(Number(p.maximo) || 0)),
     });
   }
 
@@ -4052,6 +4075,15 @@ NASCAR.Store = (function () {
        NASCAR-Comidas nunca puede llevar un producto de otra. */
     exigirUnidadOperativa(datos.sucursalId, eid);
     const cartaEmpresa = soloDeEmpresa(cartaGuardada(), eid);
+    // (71) Lo mismo que exige la base
+    const minimo = datos.tipo === 'domicilio' ? pedidoMinimo(getSucursal(datos.sucursalId, eid)) : 0;
+    if (subtotal < minimo)
+      throw new Error('El pedido mínimo para domicilio es $' + minimo.toLocaleString('es-CO') + ' en productos.');
+    items.forEach(function (it) {
+      const tope = it.origen === 'carta' ? maximoPorPedido(it.refId, eid) : 0;
+      const van = items.reduce((s, x) => s + (x.origen === 'carta' && x.refId === it.refId ? x.cantidad : 0), 0);
+      if (tope && van > tope) throw new Error('Máximo ' + tope + ' de «' + it.nombre + '» por pedido.');
+    });
     items.forEach(function (it) {
       if (it.origen !== 'carta') return;
       const prod = cartaEmpresa.find((p) => p.id === it.refId);
@@ -6711,6 +6743,9 @@ NASCAR.Store = (function () {
     grupoDeMetodo: grupoDeMetodo,
     recargoDeMetodo: recargoDeMetodo,
     nombreDeMetodo: nombreDeMetodo,
+    configurarMaximos: configurarMaximos,
+    maximoPorPedido: maximoPorPedido,
+    pedidoMinimo: pedidoMinimo,
     metodosDeSede: metodosDeSede,
     cuentaDeSede: cuentaDeSede,
     calcularPagoDividido: calcularPagoDividido,

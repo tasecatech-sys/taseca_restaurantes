@@ -704,6 +704,18 @@ NASCAR.UI = (function () {
     };
   }
 
+  /* (71) ¿Cabe uno más de este producto? Suma todas sus líneas. Si pasa
+     del máximo lo dice y responde false. La base exige lo mismo. */
+  function cabeEnPedido(items, refId, nombre) {
+    const S = NASCAR.Store;
+    const tope = S && S.maximoPorPedido ? S.maximoPorPedido(refId) : 0;
+    if (!tope) return true;
+    const van = (items || []).reduce((s, x) => s + (x.refId === refId ? Number(x.cantidad) || 0 : 0), 0);
+    if (van + 1 <= tope) return true;
+    toast('Máximo ' + tope + ' de «' + (nombre || 'este producto') + '» por pedido.', 'error');
+    return false;
+  }
+
   /* ---------------------------------------------------------------
      Elegir en la receta (migración 58): la gaseosa del combo.
 
@@ -1072,6 +1084,9 @@ NASCAR.UI = (function () {
              (revisarDescripciones); al tocarlo se lee completa. */
           '<button type="button" class="plato__mas" data-desc-mas aria-expanded="false">Ver más</button>'
         : '') +
+      (NASCAR.Store && NASCAR.Store.maximoPorPedido && NASCAR.Store.maximoPorPedido(plato.id)
+        ? '<span class="mini tenue">Máximo ' + NASCAR.Store.maximoPorPedido(plato.id) + ' por pedido</span>'
+        : '') +
       '<div class="plato__pie">' +
       '<span class="plato__precio">' + money(plato.precio) + '</span>' +
       accion +
@@ -1195,6 +1210,7 @@ NASCAR.UI = (function () {
     enlaceWhatsApp: enlaceWhatsApp,
     comprimirImagen: comprimirImagen,
     fotoPlato: fotoPlato,
+    cabeEnPedido: cabeEnPedido,
     tarjetaPlato: tarjetaPlato,
     revisarDescripciones: revisarDescripciones,
     paramURL: paramURL,
