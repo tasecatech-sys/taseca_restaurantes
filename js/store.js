@@ -4082,7 +4082,7 @@ NASCAR.Store = (function () {
     items.forEach(function (it) {
       const tope = it.origen === 'carta' ? maximoPorPedido(it.refId, eid) : 0;
       const van = items.reduce((s, x) => s + (x.origen === 'carta' && x.refId === it.refId ? x.cantidad : 0), 0);
-      if (tope && van > tope) throw new Error('Máximo ' + tope + ' de «' + it.nombre + '» por pedido.');
+      if (tope && van > tope) throw new Error('Puedes pedir máximo ' + tope + (tope === 1 ? ' unidad' : ' unidades') + ' de ' + it.nombre + ' por pedido.');
     });
     items.forEach(function (it) {
       if (it.origen !== 'carta') return;

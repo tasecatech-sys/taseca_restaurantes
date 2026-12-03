@@ -712,7 +712,8 @@ NASCAR.UI = (function () {
     if (!tope) return true;
     const van = (items || []).reduce((s, x) => s + (x.refId === refId ? Number(x.cantidad) || 0 : 0), 0);
     if (van + 1 <= tope) return true;
-    toast('Máximo ' + tope + ' de «' + (nombre || 'este producto') + '» por pedido.', 'error');
+    toast('Puedes pedir máximo ' + tope + (tope === 1 ? ' unidad' : ' unidades') + ' de ' +
+      (nombre || 'este producto') + ' por pedido.', 'error');
     return false;
   }
 

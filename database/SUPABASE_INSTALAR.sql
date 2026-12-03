@@ -22885,7 +22885,8 @@ BEGIN
     IF v_max IS NOT NULL
        AND (SELECT SUM(i.cantidad) FROM core.pedido_items i
              WHERE i.pedido_id = NEW.pedido_id AND i.producto_id = NEW.producto_id) > v_max THEN
-        RAISE EXCEPTION 'Máximo % de «%» por pedido.', v_max, v_nombre;
+        RAISE EXCEPTION 'Puedes pedir máximo % % de % por pedido.', v_max,
+            CASE WHEN v_max = 1 THEN 'unidad' ELSE 'unidades' END, v_nombre;
     END IF;
     RETURN NULL;
 END;
