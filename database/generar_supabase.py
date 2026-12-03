@@ -162,6 +162,8 @@ PARTES = [
     ('70_comandas_en_tiempo_real.sql',        'La estación de comandas se entera al instante (Realtime)'),
     # Parcha rest.unidades, rest.carta, rest.empresas, sp_crear_pedido, guardar_unidad y sincronizar_catalogo: va al final.
     ('71_minimo_por_sede_y_maximo_por_producto.sql', 'Pedido mínimo por sede y máximo por producto'),
+    # Parcha guardar_unidad.
+    ('72_barrio_cambia_mayusculas.sql',       'Corregir las mayúsculas de un barrio no lo duplica'),
 ]
 
 CABECERA = '''/* ============================================================================

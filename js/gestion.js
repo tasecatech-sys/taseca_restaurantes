@@ -1525,6 +1525,9 @@ NASCAR.Gestion = (function () {
       const ed = e.target.closest('[data-editar-suc]');
       if (ed) return editarSucursal(Number(ed.dataset.editarSuc));
 
+      const bar = e.target.closest('[data-barrios-suc]');
+      if (bar) return editarBarriosDeSede(Number(bar.dataset.barriosSuc));
+
       const ver = e.target.closest('[data-ver-unidad]');
       if (ver) return verUnidad(Number(ver.dataset.verUnidad));
 
@@ -1963,6 +1966,7 @@ NASCAR.Gestion = (function () {
           '<button class="btn btn--fantasma btn--xs" data-ver-unidad="' + s.id + '">Consultar</button>' +
           (puedeEditar
             ? '<button class="btn btn--fantasma btn--xs" data-editar-suc="' + s.id + '">Editar</button>' +
+              '<button class="btn btn--fantasma btn--xs" data-barrios-suc="' + s.id + '">🛵 Barrios (' + (s.zonas || []).length + ')</button>' +
               '<button class="btn btn--fantasma btn--xs" data-activar-suc="' + s.id + '">' +
               (inactiva ? 'Activar' : 'Desactivar') + '</button>' +
               '<button class="btn btn--fantasma btn--xs" data-comanda-suc="' + s.id + '">🖨 ' +
@@ -2094,7 +2098,7 @@ NASCAR.Gestion = (function () {
         linea('WhatsApp', U.esc(s.whatsapp || 'Usa el de la empresa')) +
         linea('Horario', U.esc(s.horario || '—')) +
         linea('Mesas', String(s.mesas || 0)) +
-        linea('Zonas de domicilio', String((s.zonas || []).length)) +
+        linea('Barrios de domicilio', String((s.zonas || []).length)) +
         linea('Identidad', s.branding.logo || s.branding.color ? 'Propia' : 'La de la empresa') +
         linea('Creada', s.creado ? U.esc(s.creado.slice(0, 10)) : 'Antes de las unidades') +
         '</div>' +
@@ -2110,6 +2114,252 @@ NASCAR.Gestion = (function () {
     U.$('[data-cerrar-ficha]', m.raiz).onclick = m.cerrar;
   }
 
+  /* Barrios de domicilio de una sede, en su propia ventana: en el celular
+     el nombre se lee completo, se busca, el precio se toca ahí mismo y se
+     le puede cambiar a varios de una vez.
+
+     Trabaja sobre una copia; `alGuardar(zonas)` la recibe al guardar. */
+  function editarBarrios(nombreSede, zonasActuales, alGuardar) {
+    const plano = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim();
+    const limpio = (t) => String(t || '').replace(/\s+/g, ' ').trim();
+    let clave = 0;
+    const zonas = (zonasActuales || []).map((z) => ({ k: ++clave, nombre: z.nombre, costo: Number(z.costo) || 0 }));
+    const ordenar = () => zonas.sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+    ordenar();
+    const firma = () => JSON.stringify(zonas.map((z) => [z.nombre, z.costo]));
+    const inicial = firma();
+    let abierta = 0; // el barrio que se está renombrando
+    let filtroCosto = null;
+
+    const m = U.modal({
+      titulo: '🛵 Barrios de ' + nombreSede,
+      ancho: 620,
+      contenido:
+        '<div class="zb-arriba">' +
+        '<input class="input" id="zbBuscar" placeholder="🔎 Buscar barrio" autocomplete="off" spellcheck="false">' +
+        '<button type="button" class="btn btn--azul" id="zbNuevo">+ Agregar</button></div>' +
+        '<form class="zb-alta oculto" id="zbAlta">' +
+        '<input class="input" id="zbAltaNombre" placeholder="Nombre del barrio" maxlength="80" autocomplete="off">' +
+        '<div class="zb-alta__fila"><input class="input" id="zbAltaCosto" inputmode="numeric" placeholder="Precio del domicilio" autocomplete="off">' +
+        '<button class="btn btn--rojo">Agregar</button></div></form>' +
+        '<div class="zb-precios" id="zbPrecios"></div>' +
+        '<form class="zb-varios" id="zbVarios">' +
+        '<span class="mini" id="zbCuenta"></span>' +
+        '<input class="input zb-precio" id="zbVariosCosto" inputmode="numeric" placeholder="Precio" aria-label="Precio para los barrios de la lista" autocomplete="off">' +
+        '<button class="btn btn--fantasma btn--xs">Aplicar</button></form>' +
+        '<div class="zb-lista" id="zbLista"></div>' +
+        '<div class="zb-pie"><span class="mini ambar" id="zbCambios"></span>' +
+        '<button type="button" class="btn btn--fantasma" id="zbNo">Cancelar</button>' +
+        '<button type="button" class="btn btn--rojo" id="zbSi">Guardar</button></div>',
+    });
+    const $m = (sel) => U.$(sel, m.raiz);
+    // Guardar siempre a la mano: el pie va fuera de lo que se desplaza
+    $m('.modal').appendChild($m('.zb-pie'));
+
+    function visibles() {
+      const q = plano($m('#zbBuscar').value);
+      return zonas.filter((z) => (filtroCosto === null || z.costo === filtroCosto) && (!q || plano(z.nombre).indexOf(q) >= 0));
+    }
+    function pintarCambios() {
+      $m('#zbCambios').textContent = firma() === inicial ? '' : 'Cambios sin guardar';
+    }
+    function pintarPrecios() {
+      const cuenta = {};
+      zonas.forEach((z) => (cuenta[z.costo] = (cuenta[z.costo] || 0) + 1));
+      if (filtroCosto !== null && !cuenta[filtroCosto]) filtroCosto = null;
+      const precios = Object.keys(cuenta).map(Number).sort((a, b) => a - b);
+      $m('#zbPrecios').innerHTML = precios.length < 2
+        ? ''
+        : '<button type="button" class="zb-chip' + (filtroCosto === null ? ' is-activo' : '') + '" data-zb-filtro="">Todos ' + zonas.length + '</button>' +
+          precios
+            .map((p) => '<button type="button" class="zb-chip' + (filtroCosto === p ? ' is-activo' : '') + '" data-zb-filtro="' + p + '">' +
+              U.money(p) + ' <i>(' + cuenta[p] + ')</i></button>')
+            .join('');
+    }
+    function fila(z) {
+      return (
+        '<div class="zb-fila" data-zb="' + z.k + '">' +
+        (z.k === abierta
+          ? '<input class="input zb-nombre" data-zb-nombre maxlength="80" aria-label="Nombre del barrio" value="' + U.esc(z.nombre) + '">' +
+            '<button type="button" class="btn btn--rojo btn--xs" data-zb-listo>Listo</button>' +
+            '<button type="button" class="btn btn--fantasma btn--xs zb-quitar" data-zb-quitar>Quitar barrio</button>'
+          : '<button type="button" class="zb-texto" data-zb-abrir><span>' + U.esc(z.nombre) + '</span><i aria-label="Cambiar nombre o quitar">✏️</i></button>' +
+            '<label class="zb-costo"><span>$</span><input class="input zb-precio" data-zb-costo inputmode="numeric" autocomplete="off" ' +
+            'aria-label="Precio a ' + U.esc(z.nombre) + '" value="' + U.esc(U.conMiles(z.costo)) + '"></label>') +
+        '</div>'
+      );
+    }
+    function pintarLista() {
+      const v = visibles();
+      $m('#zbLista').innerHTML = v.length
+        ? v.map(fila).join('')
+        : '<p class="mini tenue zb-nada">' + (zonas.length ? 'Ningún barrio coincide.' : 'Esta sede todavía no tiene barrios.') + '</p>';
+      $m('#zbCuenta').textContent = 'Poner los ' + v.length + ' a:';
+      $m('#zbVarios').classList.toggle('oculto', v.length < 2);
+    }
+    function pintar() {
+      pintarPrecios();
+      pintarLista();
+      pintarCambios();
+    }
+    const repetido = (nombre, k) => zonas.some((z) => z.k !== k && plano(z.nombre) === plano(nombre));
+
+    /* Cierra el barrio que se está renombrando. false = el nombre no vale. */
+    function cerrarNombre() {
+      const campo = abierta ? $m('[data-zb-nombre]') : null;
+      if (campo) {
+        const nombre = limpio(campo.value);
+        if (nombre.length < 2) return U.toast('Escribe el nombre del barrio.', 'error'), false;
+        if (repetido(nombre, abierta)) return U.toast('«' + nombre + '» ya está en la lista.', 'error'), false;
+        zonas.find((z) => z.k === abierta).nombre = nombre;
+        ordenar();
+      }
+      abierta = 0;
+      return true;
+    }
+
+    m.raiz.addEventListener('click', function (e) {
+      const f = e.target.closest('[data-zb-filtro]');
+      if (f) {
+        if (!cerrarNombre()) return;
+        filtroCosto = f.dataset.zbFiltro === '' ? null : Number(f.dataset.zbFiltro);
+        return pintar();
+      }
+      const caja = e.target.closest('[data-zb]');
+      if (!caja) return;
+      const k = Number(caja.dataset.zb);
+      if (e.target.closest('[data-zb-abrir]')) {
+        if (!cerrarNombre()) return;
+        abierta = k;
+        pintar();
+        const campo = $m('[data-zb-nombre]');
+        if (campo) campo.focus();
+      } else if (e.target.closest('[data-zb-listo]')) {
+        if (cerrarNombre()) pintar();
+      } else if (e.target.closest('[data-zb-quitar]')) {
+        const i = zonas.findIndex((z) => z.k === k);
+        const nombre = zonas[i].nombre;
+        zonas.splice(i, 1);
+        abierta = 0;
+        pintar();
+        U.toast(nombre + ' sale de la lista cuando guardes.');
+      }
+    });
+    m.raiz.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      if (e.target.matches('[data-zb-nombre]')) {
+        e.preventDefault();
+        if (cerrarNombre()) pintar();
+      } else if (e.target.matches('[data-zb-costo]')) {
+        e.preventDefault();
+        e.target.blur();
+      }
+    });
+    // Al tocar un precio queda seleccionado: se escribe encima, sin borrar
+    m.raiz.addEventListener('focusin', function (e) {
+      if (e.target.matches('.zb-precio')) e.target.select();
+    });
+    m.raiz.addEventListener('input', function (e) {
+      if (!e.target.matches('[data-zb-costo]')) return;
+      const costo = U.montoEscrito(e.target.value);
+      if (costo === null) return; // vacío no es gratis: al salir vuelve el que tenía
+      zonas.find((x) => x.k === Number(e.target.closest('[data-zb]').dataset.zb)).costo = costo;
+      pintarCambios();
+    });
+    m.raiz.addEventListener('focusout', function (e) {
+      if (!e.target.matches('[data-zb-costo]')) return;
+      const z = zonas.find((x) => x.k === Number(e.target.closest('[data-zb]').dataset.zb));
+      if (z) e.target.value = U.conMiles(z.costo);
+      /* Sólo los botones de precio: repintar la lista le quitaría el barrio
+         de debajo del dedo a quien está filtrando por precio. */
+      if (filtroCosto === null) pintarPrecios();
+    });
+    $m('#zbBuscar').addEventListener('input', function () {
+      if (cerrarNombre()) pintarLista();
+    });
+
+    $m('#zbNuevo').onclick = function () {
+      const oculto = $m('#zbAlta').classList.toggle('oculto');
+      if (oculto) return;
+      if (!$m('#zbAltaNombre').value) $m('#zbAltaNombre').value = limpio($m('#zbBuscar').value);
+      $m('#zbAltaNombre').focus();
+    };
+    $m('#zbAlta').onsubmit = function (e) {
+      e.preventDefault();
+      if (!cerrarNombre()) return;
+      const nombre = limpio($m('#zbAltaNombre').value);
+      const costo = U.montoEscrito($m('#zbAltaCosto').value);
+      if (nombre.length < 2) return U.toast('Escribe el nombre del barrio.', 'error');
+      if (repetido(nombre, 0)) return U.toast('«' + nombre + '» ya está en la lista.', 'error');
+      if (costo === null) return U.toast('Escribe el precio del domicilio (0 si es gratis).', 'error');
+      zonas.push({ k: ++clave, nombre: nombre, costo: costo });
+      ordenar();
+      $m('#zbAltaNombre').value = '';
+      $m('#zbAltaCosto').value = '';
+      $m('#zbBuscar').value = '';
+      filtroCosto = null;
+      pintar();
+      $m('#zbAltaNombre').focus();
+      U.toast(nombre + ' agregado.');
+    };
+    $m('#zbVarios').onsubmit = function (e) {
+      e.preventDefault();
+      if (!cerrarNombre()) return;
+      const costo = U.montoEscrito($m('#zbVariosCosto').value);
+      if (costo === null) return U.toast('Escribe el precio.', 'error');
+      const v = visibles();
+      U.confirmar(
+        'El domicilio pasa a ' + U.money(costo) + ' en ' +
+          (v.length === zonas.length ? 'los ' + v.length + ' barrios de la sede.' : 'los ' + v.length + ' barrios que ves en la lista.'),
+        function () {
+          v.forEach((z) => (z.costo = costo));
+          $m('#zbVariosCosto').value = '';
+          if (filtroCosto !== null) filtroCosto = costo;
+          pintar();
+        },
+        'Sí, cambiar'
+      );
+    };
+
+    /* «Cancelar» y la X avisan si hay cambios: en el celular la X queda
+       cerca del buscador y un toque de más perdía todo lo escrito. */
+    function salir() {
+      if (firma() === inicial) return m.cerrar();
+      U.confirmar('Hay cambios en los barrios sin guardar. ¿Salir sin guardarlos?', m.cerrar, 'Salir sin guardar');
+    }
+    $m('#zbNo').onclick = salir;
+    m.raiz.addEventListener('click', function (e) {
+      if (!e.target.closest('.modal__x')) return;
+      e.stopPropagation();
+      salir();
+    }, true);
+    $m('#zbSi').onclick = function () {
+      if (!cerrarNombre()) return;
+      if (firma() === inicial) return m.cerrar();
+      try {
+        alGuardar(zonas.map((z) => ({ nombre: z.nombre, costo: z.costo, min: 0 }))); // (71) el mínimo es de la sede
+      } catch (err) {
+        pintar();
+        return U.toast(err.message, 'error');
+      }
+      m.cerrar();
+    };
+    pintar();
+  }
+
+  /* Los barrios de una sede que ya existe se guardan solos. */
+  function editarBarriosDeSede(idU, alTerminar) {
+    if (!A.exigir('config_sucursales')) return;
+    const s = S.getSucursal(idU);
+    if (!s) return;
+    editarBarrios(s.corto || s.nombre, s.zonas, function (zonas) {
+      S.guardarSucursal({ id: s.id, zonas: zonas });
+      U.toast('Barrios de ' + s.nombre + ' guardados.');
+      if (alTerminar) alTerminar(zonas);
+      avisarCambio();
+    });
+  }
+
   /* Alta rápida: nombre, tipo, estado, dirección, contacto y logo. Lo
      demás —nombre corto, horario, mesas, zonas…— queda en «Configuración
      avanzada», plegado, para no convertir el alta en un formulario enorme. */
@@ -2122,13 +2372,7 @@ NASCAR.Gestion = (function () {
           color: 'azul', zonas: [], activa: true, branding: { logo: '', color: '' } };
     let logo = (s.branding && s.branding.logo) || '';
 
-    const filaZona = (z, i) =>
-      '<div class="fila" data-zona="' + i + '" style="gap:8px;margin-bottom:8px">' +
-      '<input class="input crece" data-z-nombre placeholder="Nombre de la zona" value="' + U.esc(z.nombre || '') + '">' +
-      '<input class="input" type="number" min="0" step="500" data-z-costo placeholder="Costo" ' +
-      'value="' + Number(z.costo || 0) + '" style="width:110px">' +
-      '<button class="btn btn--fantasma btn--xs" data-quitar-zona="' + i + '" ' +
-      'style="border-color:var(--rojo);color:var(--rojo-claro)">✕</button></div>';
+    let zonas = (s.zonas || []).slice();
 
     /* (65) Métodos de pago de la sede: los que la empresa tiene activos,
        cada uno se puede apagar aquí y tener su propia cuenta. Vacío = lo
@@ -2218,12 +2462,9 @@ NASCAR.Gestion = (function () {
         '<label class="campo"><span>Pedido mínimo a domicilio</span>' +
         '<input class="input" type="number" min="0" step="1000" id="scMinimo" value="' + (Number(s.pedidoMinimo) || 0) + '">' +
         '<span class="mini tenue">Vale para todos los barrios. Cuenta sólo los productos, sin el domicilio. 0 = sin mínimo.</span></label>' +
-        '<div class="campo"><span>Zonas de domicilio</span>' +
-        '<div class="fila mini tenue" style="gap:8px;margin-bottom:6px">' +
-        '<span class="crece">Zona</span><span style="width:110px">Costo</span>' +
-        '<span style="width:32px"></span></div>' +
-        '<div id="scZonas">' + (s.zonas || []).map(filaZona).join('') + '</div>' +
-        '<button class="btn btn--fantasma btn--xs mt-8" id="scAddZona">+ Agregar zona</button></div>' +
+        '<div class="campo"><span>Barrios de domicilio</span>' +
+        '<div class="zb-resumen"><span id="scZonas"></span>' +
+        '<button type="button" class="btn btn--fantasma btn--xs" id="scBarrios">🛵 Ver y cambiar</button></div></div>' +
         '<div class="campo"><span>Métodos de pago y cuentas de esta sede</span>' +
         '<p class="mini tenue" style="margin:0 0 8px">Desmarca los que esta sede no recibe. Si la sede tiene su propia ' +
         'cuenta, escríbela; vacía, se usa la de la empresa (⚙️ Configuración).</p>' +
@@ -2263,14 +2504,25 @@ NASCAR.Gestion = (function () {
         .catch((err) => U.toast(err.message, 'error'));
     });
 
-    let contadorZona = (s.zonas || []).length;
-    U.$('#scAddZona', m.raiz).onclick = function () {
-      U.$('#scZonas', m.raiz).insertAdjacentHTML('beforeend', filaZona({}, contadorZona++));
+    function pintarZonas() {
+      const costos = zonas.map((z) => Number(z.costo) || 0);
+      const min = Math.min.apply(null, costos);
+      const max = Math.max.apply(null, costos);
+      U.$('#scZonas', m.raiz).textContent = !zonas.length
+        ? 'Sin barrios'
+        : zonas.length + (zonas.length === 1 ? ' barrio' : ' barrios') + ' · ' +
+          (min === max ? U.money(min) : U.money(min) + ' a ' + U.money(max));
+    }
+    pintarZonas();
+    U.$('#scBarrios', m.raiz).onclick = function () {
+      const alTerminar = function (nuevas) {
+        zonas = nuevas;
+        pintarZonas();
+      };
+      // La sede nueva todavía no existe: sus barrios se guardan con ella
+      if (sucursalId) editarBarriosDeSede(s.id, alTerminar);
+      else editarBarrios(U.$('#scNombre', m.raiz).value.trim() || 'la sede', zonas, alTerminar);
     };
-    m.raiz.addEventListener('click', function (e) {
-      const q = e.target.closest('[data-quitar-zona]');
-      if (q) q.closest('[data-zona]').remove();
-    });
 
     U.$('#scNo', m.raiz).onclick = m.cerrar;
     U.$('#scSi', m.raiz).onclick = function () {
@@ -2279,17 +2531,6 @@ NASCAR.Gestion = (function () {
       const color = U.$('#scMarcaColor', m.raiz).value.trim();
       if (color && !/^#[0-9a-f]{6}$/i.test(color))
         return U.toast('El color propio debe tener el formato #RRGGBB.', 'error');
-
-      const zonas = Array.prototype.slice
-        .call(m.raiz.querySelectorAll('[data-zona]'))
-        .map(function (f) {
-          return {
-            nombre: f.querySelector('[data-z-nombre]').value.trim(),
-            costo: Number(f.querySelector('[data-z-costo]').value) || 0,
-            min: 0, // (71) el mínimo es de la sede
-          };
-        })
-        .filter((z) => z.nombre);
 
       const metodosPago = Array.prototype.slice
         .call(m.raiz.querySelectorAll('[data-mp]'))
