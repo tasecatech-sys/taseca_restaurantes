@@ -1742,7 +1742,11 @@ NASCAR.Gestion = (function () {
       '<label class="op" style="cursor:' + (puedeLocal ? 'pointer' : 'default') + '">' +
       '<input type="checkbox" id="cfgMaximos"' + (c.maximosActivos ? ' checked' : '') + (puedeLocal ? '' : ' disabled') + '>' +
       '<div><b>Máximo por producto</b><span>Permite poner en cada producto cuántos se pueden pedir como máximo en un mismo ' +
-      'pedido (Carta › editar producto). Vale en el portal, en mesa y en caja.</span></div></label>';
+      'pedido (Carta › editar producto). Vale en el portal, en mesa y en caja.</span></div></label>' +
+      '<label class="op" style="cursor:' + (puedeLocal ? 'pointer' : 'default') + '">' +
+      '<input type="checkbox" id="cfgEntregaAuto"' + (c.entregaAutomatica ? ' checked' : '') + (puedeLocal ? '' : ' disabled') + '>' +
+      '<div><b>Cerrar solos los pedidos de ayer</b><span>Lo que ya se cobró y quedó sin marcar pasa a «Entregado» en la ' +
+      'madrugada. Lo que no se ha cobrado no se toca.</span></div></label>';
 
     $('#btnGuardarConfig').classList.toggle('oculto', !puedeLocal);
     $('#avisoPermisoConfig').innerHTML = puedeLocal
@@ -1785,6 +1789,8 @@ NASCAR.Gestion = (function () {
     });
     const maximos = $('#cfgMaximos');
     if (maximos && maximos.checked !== !!S.getConfig().maximosActivos) S.configurarMaximos(maximos.checked);
+    const auto = $('#cfgEntregaAuto');
+    if (auto && auto.checked !== !!S.getConfig().entregaAutomatica) S.configurarEntregaAutomatica(auto.checked);
 
     U.toast('Configuración guardada. Ya se ve en la página pública.');
     avisarCambio();

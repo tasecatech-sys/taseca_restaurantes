@@ -630,6 +630,7 @@ NASCAR.Remoto = (function () {
       tiempos: { mesa: e.tiempo_mesa || '', domicilio: e.tiempo_domicilio || '' },
       horaCorteOperativa: n(e.hora_corte_operativa),
       maximosActivos: e.maximos_activos === true, // (71)
+      entregaAutomatica: e.entrega_automatica === true, // (73)
     };
   }
 
@@ -1235,6 +1236,10 @@ NASCAR.Remoto = (function () {
 
     comandaLista: function (pedidoId) {
       return ponerPedido(aPedido(rpc('comanda_lista', { p_pedido_id: idBase(pedidoId) })));
+    },
+
+    comandaEntregada: function (pedidoId) {
+      return ponerPedido(aPedido(rpc('comanda_entregada', { p_pedido_id: idBase(pedidoId) })));
     },
 
     reimprimirComanda: function (pedidoId) {
@@ -2580,6 +2585,13 @@ NASCAR.Remoto = (function () {
     // (71) Máximo por producto: se prende por empresa
     configurarMaximos: function (activo) {
       rpc('configurar_maximos', { p_activo: !!activo });
+      cargarCatalogo();
+      return !!activo;
+    },
+
+    // (73) Lo cobrado que quedó abierto de ayer pasa solo a entregado
+    configurarEntregaAutomatica: function (activo) {
+      rpc('configurar_entrega_automatica', { p_activo: !!activo });
       cargarCatalogo();
       return !!activo;
     },

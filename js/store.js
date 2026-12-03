@@ -1291,6 +1291,13 @@ NASCAR.Store = (function () {
     return !!activo;
   }
 
+  /* (73) Lo cobrado que quedó abierto de un día anterior pasa solo a
+     entregado. Lo hace la base cada hora; en modo local sólo se recuerda. */
+  function configurarEntregaAutomatica(activo) {
+    guardarConfig({ entregaAutomatica: !!activo });
+    return !!activo;
+  }
+
   function maximoPorPedido(refId, empresaId) {
     const eid = empresaId || empresaActivaId();
     if (!getConfig(eid).maximosActivos) return 0;
@@ -2332,6 +2339,17 @@ NASCAR.Store = (function () {
     if (p.estado !== 'nuevo' && p.estado !== 'preparacion')
       throw new Error('El pedido ' + p.codigo + ' ya está en «' + (ETIQUETA_ESTADO[p.estado] || p.estado) + '».');
     return cambiarEstado(pedidoId, 'listo');
+  }
+
+  /* (73) La caja confirma la entrega. La venta de mostrador pasa directo
+     desde la cocina: el cliente la recibe ahí mismo. */
+  function comandaEntregada(pedidoId) {
+    const p = getPedido(pedidoId);
+    if (!p) throw new Error('No se encontró el pedido.');
+    const enCocina = p.estado === 'nuevo' || p.estado === 'preparacion';
+    if (!(p.estado === 'listo' || p.estado === 'camino' || (p.tipo === 'mostrador' && enCocina)))
+      throw new Error('El pedido ' + p.codigo + ' está en «' + (ETIQUETA_ESTADO[p.estado] || p.estado) + '»: no se puede entregar.');
+    return cambiarEstado(pedidoId, 'entregado');
   }
 
   function reimprimirComanda(pedidoId) {
@@ -6744,6 +6762,7 @@ NASCAR.Store = (function () {
     recargoDeMetodo: recargoDeMetodo,
     nombreDeMetodo: nombreDeMetodo,
     configurarMaximos: configurarMaximos,
+    configurarEntregaAutomatica: configurarEntregaAutomatica,
     maximoPorPedido: maximoPorPedido,
     pedidoMinimo: pedidoMinimo,
     metodosDeSede: metodosDeSede,
@@ -6866,6 +6885,7 @@ NASCAR.Store = (function () {
     configurarDomicilio: configurarDomicilio,
     recibeDomicilios: recibeDomicilios,
     comandaLista: comandaLista,
+    comandaEntregada: comandaEntregada,
     reimprimirComanda: reimprimirComanda,
     tomarComandas: tomarComandas,
     estadoComandas: estadoComandas,

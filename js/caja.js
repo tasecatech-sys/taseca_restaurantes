@@ -263,6 +263,7 @@ NASCAR.Caja = (function () {
     const coc = $('#cajaCocinaVista');
     if (coc) {
       coc.addEventListener('click', accionCocina);
+      if ($('#cajaPorEntregar')) $('#cajaPorEntregar').addEventListener('click', accionCocina);
       arrancarEstacion();
     }
 
@@ -902,7 +903,7 @@ NASCAR.Caja = (function () {
       'Venta ' + venta.codigo + ' cobrada · ' +
       (partes ? S.textoPartes(partes.partes) : U.money(venta.total)) +
       (efectivo && efectivo.cambio > 0 ? ' · devuelve ' + U.money(efectivo.cambio) : '') +
-      (aCocina ? '. Va a cocina.' : '. Entregada.'),
+      (aCocina ? '. Va a cocina: márcala arriba cuando la entregues.' : '. Entregada.'),
       aCocina ? 'info' : 'ok'
     );
     refrescar();
@@ -1499,10 +1500,50 @@ NASCAR.Caja = (function () {
   let sondeo = null;
   let imprimiendo = Promise.resolve();
 
-  function enPreparacion() {
+  /* (73) Todo lo que la caja tiene que terminar de confirmar: lo que está en
+     cocina y lo que ya está listo y nadie marcó entregado. Estar cobrado no
+     lo saca de aquí. Un pago rechazado no se entrega: se cancela. */
+  function porEntregar() {
     return S.getPedidos({ sucursalId: sucursal() })
-      .filter((p) => p.estado === 'nuevo' || p.estado === 'preparacion')
+      .filter((p) => p.estado === 'nuevo' || p.estado === 'preparacion' ||
+                     ((p.estado === 'listo' || p.estado === 'camino') && p.estadoPago !== 'rechazado'))
       .sort((a, b) => (a.creado < b.creado ? -1 : 1));
+  }
+
+  const enCocinaAun = (p) => p.estado === 'nuevo' || p.estado === 'preparacion';
+
+  /* El paso que sigue, en un solo botón. La venta de mostrador se entrega
+     ahí mismo: no pasa por «Listo». */
+  function botonPaso(p, clase) {
+    const listo = enCocinaAun(p) && p.tipo !== 'mostrador';
+    return '<button class="btn ' + clase + '" ' + (listo ? 'data-comanda-lista' : 'data-comanda-entregada') + '="' +
+      U.esc(p.id) + '">✓ ' + (listo ? 'Listo' : 'Entregado') + '</button>';
+  }
+
+  const minutosDe = (p) => (Date.now() - Date.parse(p.creado)) / 60000;
+
+  /* La franja de arriba, en Vender, Por cobrar y las demás: se confirma sin
+     cambiar de pestaña. Hasta 6; el resto, en 🍳 Cocina. */
+  function pintarPorEntregar(conComanda) {
+    const caja = $('#cajaPorEntregar');
+    if (!caja) return;
+    const lista = conComanda && vista !== 'cocina' ? porEntregar() : [];
+    caja.classList.toggle('oculto', !lista.length);
+    const html = !lista.length ? '' :
+      '<div class="pe-cab"><b>🍳 Por entregar: ' + lista.length + '</b>' +
+      '<span class="mini tenue">Toca el botón cuando salga de cocina o se lo lleven.</span></div>' +
+      '<div class="pe-lista">' +
+      lista.slice(0, 6).map((p) =>
+        '<div class="pe-item"><div class="pe-item__txt"><b>' + U.esc(p.codigo) + '</b> ' +
+        '<span class="mini tenue">' + U.esc(nombreDelPedido(p)) + '</span> ' +
+        '<span class="mini' + (minutosDe(p) > 30 ? ' pe-tarde' : ' tenue') + '">' + U.esc(U.haceCuanto(p.creado)) + '</span>' +
+        '<span class="pe-item__prod">' + U.esc(textoProductos(p)) + '</span></div>' +
+        botonPaso(p, 'btn--rojo btn--xs') + '</div>').join('') +
+      '</div>' +
+      (lista.length > 6
+        ? '<button class="btn btn--fantasma btn--xs mt-8" data-ver-cocina>Ver los ' + lista.length + ' en 🍳 Cocina</button>'
+        : '');
+    if (caja.innerHTML !== html) caja.innerHTML = html;
   }
 
   /* La estación de ESTE equipo: { empresa, sede } o null. Vive en el
@@ -1832,30 +1873,36 @@ NASCAR.Caja = (function () {
     }
     $('#cajaEstacion').innerHTML = aviso;
 
-    const lista = enPreparacion();
-    $('#cajaCocina').innerHTML = lista.length
-      ? '<p class="mini tenue" style="margin:12px 0 6px">Cuando la cocina avise que un pedido está listo, márcalo aquí: ' +
-        'el cliente, la mesera y el domiciliario lo ven al instante.</p>' +
-        lista.map(function (p) {
+    const lista = porEntregar();
+    const grupo = function (titulo, ayuda, pedidos) {
+      return !pedidos.length ? '' :
+        '<p class="pe-grupo"><b>' + titulo + ' (' + pedidos.length + ')</b><br><span class="mini tenue">' + ayuda + '</span></p>' +
+        pedidos.map(function (p) {
           return '<div class="op-card op-card--' + p.estado + '">' +
             '<div class="op-card__top"><span class="op-card__codigo">' + U.esc(p.codigo) + '</span>' +
             '<span class="badge badge--ambar">' + U.esc(nombreDelPedido(p)) + '</span></div>' +
             '<div class="mini tenue">' + quienEs(p) + ' · ' + U.esc(U.haceCuanto(p.creado)) +
-            (p.comandaImpresaEn === null ? ' · <b>sin imprimir</b>' : '') + '</div>' +
+            (enCocinaAun(p) && p.comandaImpresaEn === null ? ' · <b>sin imprimir</b>' : '') +
+            (p.estadoPago === 'confirmado' ? ' · <b class="verde">pagado</b>' : '') +
+            (p.estado === 'camino' ? ' · <b class="ambar">en camino</b>' : '') + '</div>' +
             '<div class="mt-8">' + (p.items || []).map((it) =>
               '<div><b>' + it.cantidad + ' ×</b> ' + U.esc(it.nombre) +
               (it.detalle ? '<br><span class="mini">' + U.esc(it.detalle) + '</span>' : '') +
               (it.notas ? '<br><span class="mini tenue">* ' + U.esc(it.notas) + '</span>' : '') + '</div>').join('') + '</div>' +
             '<div class="fila mt-8" style="gap:8px">' +
-            '<button class="btn btn--bloque crece caja-ticket__cobrar" data-comanda-lista="' + U.esc(p.id) + '">✓ Listo</button>' +
-            (sinImpresora()
-              ? '' // sin impresora no hay qué reimprimir: sólo «Listo»
+            botonPaso(p, 'btn--bloque crece caja-ticket__cobrar') +
+            (sinImpresora() || !enCocinaAun(p)
+              ? '' // sin impresora, o ya salió de cocina: no hay qué reimprimir
               : llevaComanda(p)
               ? '<button class="btn btn--fantasma btn--sm" data-comanda-reimp="' + U.esc(p.id) + '">🖨 Reimprimir</button>'
               : '<span class="mini tenue" title="Todo sale de vitrina o se entrega en el acto">Sale de vitrina: no lleva comanda</span>') +
             '</div></div>';
-        }).join('')
-      : '<div class="vacio"><div class="vacio__ico">🍳</div><h3>Nada en cocina</h3>' +
+        }).join('');
+    };
+    $('#cajaCocina').innerHTML = lista.length
+      ? grupo('En cocina', 'Marca aquí cuando la cocina entregue el pedido.', lista.filter(enCocinaAun)) +
+        grupo('Listos, sin entregar', 'Marca aquí cuando el cliente o el domiciliario se lo lleve.', lista.filter((p) => !enCocinaAun(p)))
+      : '<div class="vacio"><div class="vacio__ico">🍳</div><h3>Nada por entregar</h3>' +
         '<p class="mini">Los pedidos nuevos entran aquí directo, en preparación.</p></div>';
   }
 
@@ -1886,6 +1933,22 @@ NASCAR.Caja = (function () {
       } catch (err) {
         U.toast(err.message, 'error');
       }
+      return refrescar();
+    }
+
+    const ent = e.target.closest('[data-comanda-entregada]');
+    if (ent) {
+      try {
+        const p = S.comandaEntregada(ent.dataset.comandaEntregada);
+        U.toast((p ? p.codigo : 'El pedido') + ' entregado.');
+      } catch (err) {
+        U.toast(err.message, 'error');
+      }
+      return refrescar();
+    }
+
+    if (e.target.closest('[data-ver-cocina]')) {
+      vista = 'cocina';
       return refrescar();
     }
 
@@ -2269,12 +2332,14 @@ NASCAR.Caja = (function () {
     const conComanda = !!(U.sucursal(sucursal()) || {}).comandaImpresa && !!$('#cajaCocinaVista');
     if (!conComanda && vista === 'cocina') vista = 'cobrar';
     if (conComanda) {
-      const enCocina = enPreparacion().length;
+      const enCocina = porEntregar().length;
       $('#cajaSub').innerHTML +=
         '<button class="sub-tab' + (vista === 'cocina' ? ' is-activo' : '') + '" data-caja-vista="cocina">' +
         '🍳 Cocina' + (enCocina ? ' <b>' + enCocina + '</b>' : '') +
         (estacionCaida() ? ' <b title="La estación de comandas no responde">⚠️</b>' : '') + '</button>';
     }
+
+    pintarPorEntregar(conComanda);
 
     $('#cajaVender').classList.toggle('oculto', vista !== 'vender');
     $('#cajaCobrarVista').classList.toggle('oculto', vista !== 'cobrar');

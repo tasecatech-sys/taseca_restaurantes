@@ -164,6 +164,8 @@ PARTES = [
     ('71_minimo_por_sede_y_maximo_por_producto.sql', 'Pedido mínimo por sede y máximo por producto'),
     # Parcha guardar_unidad.
     ('72_barrio_cambia_mayusculas.sql',       'Corregir las mayúsculas de un barrio no lo duplica'),
+    # Parcha rest.empresas; usa cron (Supabase).
+    ('73_entregar_desde_caja_y_automatico.sql', 'La caja confirma la entrega y lo de ayer se cierra solo'),
 ]
 
 CABECERA = '''/* ============================================================================

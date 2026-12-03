@@ -6394,3 +6394,56 @@ tr.fila--sin td {
     font-size: 16px; /* el iPhone no hace zoom al escribir */
   }
 }
+
+/* ---- Caja: lo que falta por entregar, a la vista en toda pestaña ---- */
+#cajaPorEntregar {
+  margin: 0 0 16px;
+  padding: 12px;
+  border: 1px solid var(--ambar);
+  border-radius: var(--r-sm);
+}
+.pe-cab {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin-bottom: 8px;
+}
+.pe-lista {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: 8px;
+}
+.pe-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--borde);
+  border-radius: var(--r-sm);
+  background: var(--negro-800);
+}
+.pe-item__txt {
+  flex: 1;
+  min-width: 0;
+}
+.pe-item__prod {
+  display: block;
+  overflow: hidden;
+  font-size: 13.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pe-item .btn {
+  flex: none;
+  min-height: 44px;
+}
+.pe-tarde {
+  font-weight: 700;
+  color: var(--rojo-claro);
+}
+.pe-grupo {
+  grid-column: 1 / -1;
+  margin: 12px 0 0;
+}
