@@ -447,8 +447,12 @@ NASCAR.Caja = (function () {
     if (pos) pos.classList.toggle('hoja-abierta', hojaAbierta);
   }
 
+  let sedePintada = null; // la sede del último ticket dibujado
+
   function pintarTicket() {
     const caja = $('#cajaTicket');
+    if (sedePintada !== sucursal()) estadoDividido = null;
+    sedePintada = sucursal();
     // Repintar no puede devolver la lista arriba del todo cada vez que se toca + o −
     const listaAntes = caja.querySelector('.caja-ticket__lista');
     const pieAntes = caja.querySelector('.caja-ticket__pie');
@@ -685,7 +689,10 @@ NASCAR.Caja = (function () {
     seguirMetodo();
 
     /* Se rearma con cada cambio del ticket: si la cuenta cambia, lo que
-       se había repartido ya no vale y hay que volver a escribirlo. */
+       se había repartido ya no vale y hay que volver a escribirlo. Si es la
+       misma, se conserva lo escrito. */
+    if (!dividido || !ticket.length) estadoDividido = null;
+    else if (!estadoDividido) estadoDividido = {};
     leerDividido = dividido && ticket.length
       ? U.montarPagoDividido(caja, {
           pre: 'cmd',
@@ -694,6 +701,7 @@ NASCAR.Caja = (function () {
           empresaId: S.empresaActivaId ? S.empresaActivaId() : undefined,
           inicial: ['efectivo', (metodos.find((m) => m.id !== 'efectivo') || {}).id],
           enfocar: false,
+          estado: estadoDividido,
           alCambiar: function (r) {
             const t = $('#cajaTotalDiv');
             if (t) t.textContent = U.money(r.error ? cuentaTicket() : r.total);
@@ -719,6 +727,9 @@ NASCAR.Caja = (function () {
      que devuelve montarPagoDividido. */
   let dividido = false;
   let leerDividido = null;
+  /* Lo escrito en el pago dividido. Vive fuera del ticket porque la caja se
+     redibuja sola con cada pedido que entra o cambia, y lo borraba. */
+  let estadoDividido = null;
 
   /* (67) Los barrios de la sede, para el domicilio que toma la caja */
   function zonasDeSede() {
@@ -2304,6 +2315,16 @@ NASCAR.Caja = (function () {
   /* =================================================================
      REPINTADO
      ================================================================= */
+  /* Si la cajera está escribiendo en el ticket, un pedido que entra no se lo
+     redibuja debajo de los dedos. Con el ticket vacío (recién cobrado) o en
+     otra sede sí se redibuja siempre. */
+  function escribiendoEnTicket() {
+    const a = document.activeElement;
+    const caja = $('#cajaTicket');
+    return !!(ticket.length && caja && a && caja.contains(a) && sedePintada === sucursal() &&
+      /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && !a.readOnly);
+  }
+
   function refrescar() {
     if (!ctx || !$('[data-panel="caja"]')) return;
 
@@ -2357,7 +2378,7 @@ NASCAR.Caja = (function () {
     } else if (vista === 'vender') {
       pintarCategorias();
       pintarProductos();
-      pintarTicket();
+      if (!escribiendoEnTicket()) pintarTicket();
     } else if (vista === 'domiciliarios') {
       pintarDomiciliarios();
     } else {

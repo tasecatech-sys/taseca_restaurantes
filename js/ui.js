@@ -316,8 +316,11 @@ NASCAR.UI = (function () {
 
      montarPagoDividido(raiz, {
        pre, cuenta, metodos: [{id, nombre}], empresaId, inicial: [m1, m2],
-       alCambiar(r)
+       alCambiar(r), estado
      })
+     `estado` (opcional): un objeto de quien llama donde queda lo escrito.
+     Si la pantalla se redibuja y se vuelve a montar con el mismo objeto y
+     la misma cuenta, lo escrito sigue ahí.
      Devuelve leer(), que da lo de store.calcularPagoDividido más:
        efectivo  lo que entra en billete (para el cambio y el cajón)
        cambio    { recibido, cambio, falta } del efectivo
@@ -350,11 +353,17 @@ NASCAR.UI = (function () {
     const primero = ini[0] || (metodos[0] || {}).id;
     const segundo = (ini[1] !== primero && ini[1]) || (metodos.find((m) => m.id !== primero) || {}).id;
     // La última fila no guarda base: es lo que falta
-    const filas = [{ metodo: primero, base: null }, { metodo: segundo, base: null }];
+    const estado = op.estado || {};
+    const sirve = estado.filas && estado.cuenta === cuenta &&
+      estado.filas.every((f) => metodos.some((m) => m.id === f.metodo));
+    const filas = sirve ? estado.filas : [{ metodo: primero, base: null }, { metodo: segundo, base: null }];
+    if (!sirve) estado.recibido = null;
+    estado.filas = filas;
+    estado.cuenta = cuenta;
 
     let efectivoMontado = null;
     let leerCambio = function () { return { recibido: null, cambio: 0, falta: 0 }; };
-    let ultimoRecibido = null;
+    let ultimoRecibido = estado.recibido || null;
     let resultado = null;
 
     const esEfectivo = (id) => id === 'efectivo' || (NASCAR.GRUPO_DE_METODO || {})[id] === 'efectivo';
@@ -435,7 +444,7 @@ NASCAR.UI = (function () {
         if (efectivo > 0) {
           marcoCambio.innerHTML = '<p class="mini tenue" style="margin:8px 0 0">En efectivo: <b>' +
             esc(money(efectivo)) + '</b></p>' + bloqueCambio(efectivo, pre + 'Ef', ultimoRecibido);
-          leerCambio = montarCambio(marcoCambio, efectivo, pre + 'Ef');
+          leerCambio = montarCambio(marcoCambio, efectivo, pre + 'Ef', function (e) { estado.recibido = e.recibido; });
         } else {
           marcoCambio.innerHTML = '';
           leerCambio = function () { return { recibido: null, cambio: 0, falta: 0 }; };
