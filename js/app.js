@@ -1257,8 +1257,8 @@
           '<span>Foto o captura del pago · JPG, PNG o WEBP</span>' +
           '</div></label></div>' +
 
-          '<p class="mini tenue">Puedes dejarlo en blanco y enviarnos el soporte por WhatsApp. ' +
-          'Tu pedido queda como <b>pago por confirmar</b> hasta que lo verifiquemos en caja.</p>';
+          '<p class="mini tenue">¿Prefieres enviarlo por WhatsApp? Déjalo en blanco y confirma tu pedido: ' +
+          'enseguida te sale el botón. Tu pedido queda como <b>pago por confirmar</b> hasta que lo verifiquemos en caja.</p>';
 
         $('#fReferencia').addEventListener('input', function () {
           borrador.referencia = this.value.trim();
@@ -1363,7 +1363,7 @@
 
       $('#adjuntoContenido').innerHTML = '<i>⏳</i><b>Procesando…</b><span>Un momento</span>';
 
-      U.comprimirImagen(archivo)
+      U.comprimirImagen(archivo, { ladoMaximoPx: 1400 }) // que se lean los números
         .then(function (res) {
           borrador.comprobante = {
             dataUrl: res.dataUrl,
@@ -1446,12 +1446,13 @@
           '</div>'
         : '') +
 
-      '<a class="btn btn--verde btn--bloque mt-16" style="background:#12b76a;border-color:#12b76a;color:#04220f" ' +
-      'href="' + wa + '" target="_blank" rel="noopener">💬 Enviar soporte por WhatsApp</a>' +
-      '<p class="mini tenue centro mt-8">Se abre WhatsApp con el resumen escrito. Tú decides cuándo enviarlo.</p>';
+      (wa ? '<p class="mini tenue centro mt-8">Se abre WhatsApp con el resumen escrito. Tú decides cuándo enviarlo.</p>' : '');
+    $('#carritoItems').scrollTop = 0;
 
+    // En el pie, a la vista: dentro de la lista quedaba escondido en el celular
     $('#carritoPie').innerHTML =
-      '<button class="btn btn--fantasma btn--bloque" data-accion="ver-estado" data-codigo="' + U.esc(p.codigo) + '">Ver estado del pedido</button>' +
+      U.botonWhatsApp(wa, esTransferencia(p.metodoPago) ? 'Enviar soporte por WhatsApp' : 'Enviar pedido por WhatsApp') +
+      '<button class="btn btn--fantasma btn--bloque mt-8" data-accion="ver-estado" data-codigo="' + U.esc(p.codigo) + '">Ver estado del pedido</button>' +
       '<button class="btn btn--rojo btn--bloque mt-8" data-accion="cerrar-carrito">Listo</button>';
   }
 
@@ -1839,7 +1840,14 @@
         '</div>' +
 
         (fin ? '' : '<p class="seg-nota">Esta pantalla se actualiza sola: no hace falta volver a consultar.</p>') +
-        datos;
+        datos +
+        // Falta confirmar su pago: puede mandar el soporte desde aquí
+        (esTransferencia(p.metodoPago) && p.estadoPago !== 'confirmado'
+          ? '<div class="mt-16">' + U.botonWhatsApp(
+              U.enlaceWhatsApp(p.sucursalId, 'Hola, envío el soporte del pago del pedido *' + p.codigo + '* por ' +
+                U.money(p.total) + ' (' + etiquetaPago(p.metodoPago) + ').'),
+              'Enviar soporte por WhatsApp') + '</div>'
+          : '');
     }
 
     function buscar(e) {

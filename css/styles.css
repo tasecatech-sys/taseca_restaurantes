@@ -3536,6 +3536,7 @@ summary {
   flex-direction: column;
   gap: 10px;
   max-width: 350px;
+  pointer-events: none; /* un aviso no tapa el botón de debajo */
 }
 .toast {
   padding: 13px 18px;
@@ -6446,4 +6447,11 @@ tr.fila--sin td {
 .pe-grupo {
   grid-column: 1 / -1;
   margin: 12px 0 0;
+}
+
+/* Enviar por WhatsApp (portal) */
+.btn--whatsapp {
+  background: #12b76a;
+  border-color: #12b76a;
+  color: #04220f;
 }

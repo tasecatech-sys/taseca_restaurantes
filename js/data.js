@@ -79,8 +79,7 @@ NASCAR.CONFIG = {
   comprobantes: {
     ladoMaximoPx: 1000, // se redimensiona a este lado mayor
     calidadJpeg: 0.72,
-    pesoMaximoKB: 600, // peso del archivo original que se acepta
-    pesoGuardadoMaximoKB: 450, // si tras comprimir supera esto, se rechaza
+    pesoGuardadoMaximoKB: 450, // se comprime hasta que quepa aquí
     formatos: ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'],
   },
 

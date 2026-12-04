@@ -895,6 +895,16 @@ NASCAR.UI = (function () {
     return 'https://wa.me/' + num + (mensaje ? '?text=' + encodeURIComponent(mensaje) : '');
   }
 
+  /* En el celular WhatsApp se abre desde la misma pestaña: con una nueva,
+     los navegadores de Instagram o Facebook no hacen nada. En el
+     computador sí va aparte, para no perder el pedido de la vista. */
+  function botonWhatsApp(enlace, texto) {
+    if (!enlace) return '';
+    const celular = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    return '<a class="btn btn--bloque btn--whatsapp" href="' + esc(enlace) + '"' +
+      (celular ? '' : ' target="_blank"') + ' rel="noopener">💬 ' + esc(texto) + '</a>';
+  }
+
   /* ---------------------------------------------------------------
      Imágenes: comprimir antes de guardar
 
@@ -910,7 +920,7 @@ NASCAR.UI = (function () {
         ladoMaximoPx: cfg.ladoMaximoPx || 1000,
         calidad: cfg.calidadJpeg || 0.72,
         formatos: cfg.formatos || ['image/jpeg', 'image/png', 'image/webp'],
-        pesoMaximoKB: cfg.pesoMaximoKB || 600,
+        pesoMaximoKB: 25 * 1024,
         pesoGuardadoMaximoKB: cfg.pesoGuardadoMaximoKB || 450,
       },
       opciones || {}
@@ -923,55 +933,48 @@ NASCAR.UI = (function () {
       if (o.formatos.indexOf(tipo) < 0 && !/\.(jpe?g|png|webp)$/i.test(archivo.name || ''))
         return rechazar(new Error('Formato no admitido. Usa una imagen JPG, PNG o WEBP.'));
 
-      const pesoKB = Math.round(archivo.size / 1024);
-      if (pesoKB > o.pesoMaximoKB)
-        return rechazar(
-          new Error(
-            'La imagen pesa ' + pesoKB + ' KB y el máximo son ' + o.pesoMaximoKB + ' KB. ' +
-              'Tómala de nuevo con menor resolución o recórtala.'
-          )
-        );
+      /* El tope del ORIGINAL es sólo para no ahogar el celular: lo que se
+         guarda es la copia comprimida. Antes eran 600 KB y casi ninguna
+         captura de pantalla pasaba. */
+      if (archivo.size > o.pesoMaximoKB * 1024)
+        return rechazar(new Error('Esa imagen es demasiado pesada. Toma una captura de pantalla del comprobante.'));
 
-      const lector = new FileReader();
-      lector.onerror = () => rechazar(new Error('No se pudo leer el archivo.'));
-      lector.onload = function () {
-        const img = new Image();
-        img.onerror = () => rechazar(new Error('El archivo no es una imagen válida.'));
-        img.onload = function () {
-          let { width: w, height: h } = img;
-          const escala = Math.min(1, o.ladoMaximoPx / Math.max(w, h));
-          w = Math.max(1, Math.round(w * escala));
-          h = Math.max(1, Math.round(h * escala));
-
-          const lienzo = document.createElement('canvas');
-          lienzo.width = w;
-          lienzo.height = h;
-          const ctx = lienzo.getContext('2d');
-          ctx.fillStyle = '#fff'; // los PNG con transparencia salen en negro sin esto
-          ctx.fillRect(0, 0, w, h);
-          ctx.drawImage(img, 0, 0, w, h);
-
+      const ruta = URL.createObjectURL(archivo);
+      const fin = function (hacer, valor) {
+        URL.revokeObjectURL(ruta);
+        hacer(valor);
+      };
+      const img = new Image();
+      img.onerror = () => fin(rechazar, new Error('No se pudo abrir esa imagen. Prueba con una captura de pantalla.'));
+      img.onload = function () {
+        const lienzo = document.createElement('canvas');
+        let escala = Math.min(1, o.ladoMaximoPx / Math.max(img.width, img.height));
+        let calidad = o.calidad;
+        /* Se baja la calidad y, si no alcanza, el tamaño, hasta que quepa. */
+        for (let intento = 0; intento < 14; intento++) {
+          const w = Math.max(1, Math.round(img.width * escala));
+          const h = Math.max(1, Math.round(img.height * escala));
           let dataUrl;
           try {
-            dataUrl = lienzo.toDataURL('image/jpeg', o.calidad);
+            lienzo.width = w;
+            lienzo.height = h;
+            const ctx = lienzo.getContext('2d');
+            ctx.fillStyle = '#fff'; // los PNG con transparencia salen en negro sin esto
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            dataUrl = lienzo.toDataURL('image/jpeg', calidad);
           } catch (e) {
-            return rechazar(new Error('No se pudo procesar la imagen.'));
+            return fin(rechazar, new Error('No se pudo procesar la imagen.'));
           }
-
           const guardadoKB = Math.round((dataUrl.length * 2) / 1024);
-          if (guardadoKB > o.pesoGuardadoMaximoKB)
-            return rechazar(
-              new Error(
-                'Aun comprimida la imagen ocupa ' + guardadoKB + ' KB, más de los ' +
-                  o.pesoGuardadoMaximoKB + ' KB que caben. Recorta la foto al comprobante.'
-              )
-            );
-
-          resolver({ dataUrl: dataUrl, pesoKB: guardadoKB, ancho: w, alto: h });
-        };
-        img.src = lector.result;
+          if (guardadoKB <= o.pesoGuardadoMaximoKB)
+            return fin(resolver, { dataUrl: dataUrl, pesoKB: guardadoKB, ancho: w, alto: h });
+          if (calidad > 0.55) calidad -= 0.1;
+          else escala *= 0.82;
+        }
+        fin(rechazar, new Error('No se pudo reducir la imagen. Prueba con una captura de pantalla.'));
       };
-      lector.readAsDataURL(archivo);
+      img.src = ruta;
     });
   }
 
@@ -1211,6 +1214,7 @@ NASCAR.UI = (function () {
     sucursalPorDefectoId: sucursalPorDefectoId,
     numeroWhatsApp: numeroWhatsApp,
     enlaceWhatsApp: enlaceWhatsApp,
+    botonWhatsApp: botonWhatsApp,
     comprimirImagen: comprimirImagen,
     fotoPlato: fotoPlato,
     cabeEnPedido: cabeEnPedido,
