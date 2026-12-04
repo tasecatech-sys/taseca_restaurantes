@@ -895,27 +895,37 @@ NASCAR.UI = (function () {
     return 'https://wa.me/' + num + (mensaje ? '?text=' + encodeURIComponent(mensaje) : '');
   }
 
-  /* En Android se llama a la aplicación directamente: la página de wa.me se
-     abría y se cerraba sola sin llegar a WhatsApp (grabado el 3/12 en un
-     Chrome real). Así el pedido no se mueve de su pestaña. Si el teléfono no
-     tiene WhatsApp, el navegador cae solo a wa.me.
-     Dentro de Instagram, Facebook y similares va wa.me en la misma pestaña:
-     ahí ni una pestaña nueva ni la llamada directa son de fiar. */
+  /* Siempre el enlace oficial (wa.me), en pestaña aparte para que el pedido
+     siga en la suya. Dentro de Instagram, Facebook y similares va en la misma
+     pestaña: ahí una nueva no abre nada.
+     Hay celulares que no dejan a Chrome abrir otras aplicaciones (visto el
+     3/12 en un Android: ni wa.me ni intent:// llegaban a WhatsApp). Eso no se
+     puede saber desde la página; por eso el número y «Copiar mensaje» van
+     siempre debajo. */
   function botonWhatsApp(enlace, texto) {
     if (!enlace) return '';
-    const ua = navigator.userAgent || '';
-    const dentroDeApp = /FBAN|FBAV|Instagram|TikTok|musical_ly|BytedanceWebview|Line\/|; wv\)/i.test(ua);
-    const directo = /Android/i.test(ua) && !dentroDeApp;
+    const dentroDeApp = /FBAN|FBAV|Instagram|TikTok|musical_ly|BytedanceWebview|Line\/|; wv\)/i.test(navigator.userAgent || '');
     const partes = enlace.match(/^https:\/\/wa\.me\/(\d+)(?:\?text=(.*))?$/) || [];
-    const num = partes[1] || '';
-    const href = directo && num
-      ? 'intent://send/?phone=' + num + (partes[2] ? '&text=' + partes[2] : '') +
-        '#Intent;scheme=whatsapp;S.browser_fallback_url=' + encodeURIComponent(enlace) + ';end'
-      : enlace;
-    const aLaVista = num.replace(/^57(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3');
-    return '<a class="btn btn--bloque btn--whatsapp" href="' + esc(href) + '"' +
-      (directo || dentroDeApp ? '' : ' target="_blank"') + ' rel="noopener">💬 ' + esc(texto) + '</a>' +
-      (aLaVista ? '<p class="mini tenue centro" style="margin:6px 0 0">¿No se abre? Escríbenos al <b>' + esc(aLaVista) + '</b></p>' : '');
+    const aLaVista = (partes[1] || '').replace(/^57(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3');
+    let mensaje = '';
+    try { mensaje = decodeURIComponent(partes[2] || ''); } catch (e) { /* se queda sin copiar */ }
+    return '<a class="btn btn--bloque btn--whatsapp" href="' + esc(enlace) + '"' +
+      (dentroDeApp ? '' : ' target="_blank"') + ' rel="noopener">💬 ' + esc(texto) + '</a>' +
+      (aLaVista
+        ? '<p class="mini tenue centro" style="margin:6px 0 0">¿No se abre? Escríbenos al <b>' + esc(aLaVista) + '</b>' +
+          (mensaje
+            ? ' · <button type="button" class="btn-enlace" data-copiar-mensaje="' + esc(mensaje) + '">Copiar mensaje</button>'
+            : '') + '</p>'
+        : '');
+  }
+
+  function copiarMensaje(texto) {
+    const listo = () => toast('Mensaje copiado. Pégalo en WhatsApp.');
+    const falla = () => toast('No se pudo copiar. Escríbenos con tu número de pedido.', 'error');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(texto).then(listo, falla);
+    }
+    falla();
   }
 
   /* ---------------------------------------------------------------
@@ -1130,6 +1140,11 @@ NASCAR.UI = (function () {
 
   function iniciarComunes() {
     $$('[data-anio]').forEach((n) => (n.textContent = new Date().getFullYear()));
+
+    document.addEventListener('click', function (e) {
+      const b = e.target.closest('[data-copiar-mensaje]');
+      if (b) copiarMensaje(b.getAttribute('data-copiar-mensaje'));
+    });
 
     /* «Ver más» / «Ver menos» de la descripción; tocar el texto también */
     document.addEventListener('click', function (e) {
