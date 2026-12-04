@@ -1493,20 +1493,38 @@
     return S.nombreDeMetodo(m);
   }
 
-  function enlaceWhatsApp(p, suc) {
+  /* El mensaje del pedido, uno solo para las dos pantallas: la de
+     «pedido enviado» y la del seguimiento. Antes la segunda mandaba una
+     frase suelta con el código y el total, y quien atiende tenía que ir a
+     buscar el resto.
+
+     `intro` es la línea de arriba cuando el mensaje va con un propósito
+     —mandar el soporte del pago, por ejemplo—; sin ella empieza por el
+     pedido.
+
+     Aguanta que falten los datos del cliente: consultando el pedido desde
+     OTRO aparato, rest.seguimiento no los devuelve a propósito (son suyos
+     y no viajan sin sesión). Lo que no se sabe no se escribe, en vez de
+     mandar un «Cliente: undefined». */
+  function enlaceWhatsApp(p, suc, intro) {
     const recoge = p.tipo === 'recoger';
+    const c = p.cliente || {};
+    const items = p.items || [];
     const lineas = [
+      ...(intro ? [intro, ''] : []),
       // La marca es la de la empresa que atiende, no una escrita a mano
       '*Pedido ' + p.codigo + '* — ' + (S.getConfig().marca || '') + ' ' + suc.corto,
       '',
-      'Cliente: ' + p.cliente.nombre,
-      'Tel: ' + p.cliente.telefono,
-      recoge
-        ? 'RECOGE EN EL LOCAL: ' + (suc.direccion || suc.nombre)
-        : 'Dirección: ' + p.cliente.direccion + (p.cliente.zona ? ' (' + p.cliente.zona + ')' : ''),
+      ...(c.nombre ? ['Cliente: ' + c.nombre] : []),
+      ...(c.telefono ? ['Tel: ' + c.telefono] : []),
+      ...(recoge
+        ? ['RECOGE EN EL LOCAL: ' + (suc.direccion || suc.nombre)]
+        : c.direccion
+        ? ['Dirección: ' + c.direccion + (c.zona ? ' (' + c.zona + ')' : '')]
+        : []),
       '',
-      ...p.items.map((it) => '• ' + it.cantidad + ' x ' + it.nombre + (it.detalle ? ' (' + it.detalle + ')' : '') + ' — ' + U.money(it.precio * it.cantidad)),
-      '',
+      ...items.map((it) => '• ' + it.cantidad + ' x ' + it.nombre + (it.detalle ? ' (' + it.detalle + ')' : '') + ' — ' + U.money(it.precio * it.cantidad)),
+      ...(items.length ? [''] : []),
       'Subtotal: ' + U.money(p.subtotal),
       // Sin domicilio que cobrar no hay línea de domicilio
       ...(recoge ? [] : ['Domicilio: ' + U.money(p.domicilio)]),
@@ -1515,8 +1533,11 @@
       '*Total: ' + U.money(p.total) + '*',
       'Pago: ' + etiquetaPago(p.metodoPago),
     ];
+    /* Donde no se escribió nada quedan dos renglones en blanco seguidos:
+       se dejan en uno, que es lo que separa los bloques. */
+    const limpias = lineas.filter((l, k) => l !== '' || lineas[k - 1] !== '');
     // El número sale de la configuración, nunca del código.
-    return U.enlaceWhatsApp(p.sucursalId, lineas.join('\n'));
+    return U.enlaceWhatsApp(p.sucursalId, limpias.join('\n'));
   }
 
   /* =================================================================
@@ -1874,11 +1895,13 @@
 
         (fin ? '' : '<p class="seg-nota">Esta pantalla se actualiza sola: no hace falta volver a consultar.</p>') +
         datos +
-        // Falta confirmar su pago: puede mandar el soporte desde aquí
-        (esTransferencia(p.metodoPago) && p.estadoPago !== 'confirmado'
+        /* Falta confirmar su pago: puede mandar el soporte desde aquí, y
+           va el pedido entero —platos, totales y, si este aparato los
+           sabe, los datos de entrega—. Quien atiende lo necesita todo
+           junto para cuadrar el pago contra la factura. */
+        (esTransferencia(p.metodoPago) && p.estadoPago !== 'confirmado' && suc
           ? '<div class="mt-16">' + U.botonWhatsApp(
-              U.enlaceWhatsApp(p.sucursalId, 'Hola, envío el soporte del pago del pedido *' + p.codigo + '* por ' +
-                U.money(p.total) + ' (' + etiquetaPago(p.metodoPago) + ').'),
+              enlaceWhatsApp(p, suc, 'Hola, envío el soporte del pago de este pedido:'),
               'Enviar soporte por WhatsApp') + '</div>'
           : '');
     }
