@@ -1611,6 +1611,9 @@
     ultimoPedido = pedido;
     recordarPedido(pedido.codigo); // para seguirlo aunque recargue la página
     paso = 'listo';
+    /* Ya: si el cliente se va a WhatsApp sin tocar «Listo» y vuelve, no puede
+       encontrar el carrito lleno y pedir dos veces. «listo» pinta ultimoPedido. */
+    carrito.vaciar();
     pintarCarrito();
     U.toast('¡Pedido ' + pedido.codigo + ' enviado a cocina!');
     /* El pedido entró igual; lo que no entró es el reporte del pago. Se
