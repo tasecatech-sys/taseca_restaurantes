@@ -895,14 +895,27 @@ NASCAR.UI = (function () {
     return 'https://wa.me/' + num + (mensaje ? '?text=' + encodeURIComponent(mensaje) : '');
   }
 
-  /* WhatsApp va en pestaña aparte, para que el pedido siga en la suya. Sólo
-     dentro de Instagram, Facebook y similares va en la misma: ahí una
-     pestaña nueva no abre nada. */
+  /* En Android se llama a la aplicación directamente: la página de wa.me se
+     abría y se cerraba sola sin llegar a WhatsApp (grabado el 3/12 en un
+     Chrome real). Así el pedido no se mueve de su pestaña. Si el teléfono no
+     tiene WhatsApp, el navegador cae solo a wa.me.
+     Dentro de Instagram, Facebook y similares va wa.me en la misma pestaña:
+     ahí ni una pestaña nueva ni la llamada directa son de fiar. */
   function botonWhatsApp(enlace, texto) {
     if (!enlace) return '';
-    const dentroDeApp = /FBAN|FBAV|Instagram|TikTok|musical_ly|BytedanceWebview|Line\/|; wv\)/i.test(navigator.userAgent || '');
-    return '<a class="btn btn--bloque btn--whatsapp" href="' + esc(enlace) + '"' +
-      (dentroDeApp ? '' : ' target="_blank"') + ' rel="noopener">💬 ' + esc(texto) + '</a>';
+    const ua = navigator.userAgent || '';
+    const dentroDeApp = /FBAN|FBAV|Instagram|TikTok|musical_ly|BytedanceWebview|Line\/|; wv\)/i.test(ua);
+    const directo = /Android/i.test(ua) && !dentroDeApp;
+    const partes = enlace.match(/^https:\/\/wa\.me\/(\d+)(?:\?text=(.*))?$/) || [];
+    const num = partes[1] || '';
+    const href = directo && num
+      ? 'intent://send/?phone=' + num + (partes[2] ? '&text=' + partes[2] : '') +
+        '#Intent;scheme=whatsapp;S.browser_fallback_url=' + encodeURIComponent(enlace) + ';end'
+      : enlace;
+    const aLaVista = num.replace(/^57(\d{3})(\d{3})(\d{4})$/, '$1 $2 $3');
+    return '<a class="btn btn--bloque btn--whatsapp" href="' + esc(href) + '"' +
+      (directo || dentroDeApp ? '' : ' target="_blank"') + ' rel="noopener">💬 ' + esc(texto) + '</a>' +
+      (aLaVista ? '<p class="mini tenue centro" style="margin:6px 0 0">¿No se abre? Escríbenos al <b>' + esc(aLaVista) + '</b></p>' : '');
   }
 
   /* ---------------------------------------------------------------
