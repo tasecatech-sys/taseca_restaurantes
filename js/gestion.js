@@ -478,7 +478,7 @@ NASCAR.Gestion = (function () {
 
         // (71) Sólo si la empresa usa máximos por pedido
         (S.getConfig().maximosActivos
-          ? '<label class="campo"><span>Máximo por pedido</span>' +
+          ? '<label class="campo"><span>Máximo por domicilio</span>' +
             '<input class="input" type="number" min="0" max="99" step="1" id="pMaximo" value="' + (Number(p.maximo) || '') +
             '" placeholder="Sin máximo"></label>'
           : '') +
@@ -1741,8 +1741,8 @@ NASCAR.Gestion = (function () {
       '</div>' +
       '<label class="op" style="cursor:' + (puedeLocal ? 'pointer' : 'default') + '">' +
       '<input type="checkbox" id="cfgMaximos"' + (c.maximosActivos ? ' checked' : '') + (puedeLocal ? '' : ' disabled') + '>' +
-      '<div><b>Máximo por producto</b><span>Permite poner en cada producto cuántos se pueden pedir como máximo en un mismo ' +
-      'pedido (Carta › editar producto). Vale en el portal, en mesa y en caja.</span></div></label>' +
+      '<div><b>Máximo por producto</b><span>Permite poner en cada producto cuántos se pueden pedir como máximo en un mismo domicilio ' +
+      '(Carta › editar producto). En el sitio se vende sin tope.</span></div></label>' +
       '<label class="op" style="cursor:' + (puedeLocal ? 'pointer' : 'default') + '">' +
       '<input type="checkbox" id="cfgEntregaAuto"' + (c.entregaAutomatica ? ' checked' : '') + (puedeLocal ? '' : ' disabled') + '>' +
       '<div><b>Cerrar solos los pedidos de ayer</b><span>Lo que ya se cobró y quedó sin marcar pasa a «Entregado» en la ' +

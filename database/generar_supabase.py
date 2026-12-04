@@ -166,6 +166,7 @@ PARTES = [
     ('72_barrio_cambia_mayusculas.sql',       'Corregir las mayúsculas de un barrio no lo duplica'),
     # Parcha rest.empresas; usa cron (Supabase).
     ('73_entregar_desde_caja_y_automatico.sql', 'La caja confirma la entrega y lo de ayer se cierra solo'),
+    ('74_maximo_solo_domicilio.sql',          'El máximo por producto es sólo de los domicilios'),
 ]
 
 CABECERA = '''/* ============================================================================

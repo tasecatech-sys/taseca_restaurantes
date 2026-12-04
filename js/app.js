@@ -344,7 +344,8 @@
     /* La tarjeta la arma U.tarjetaPlato: es la misma del portal y de la
        pantalla de mesa, y vivía copiada en los dos sitios. */
     cont.innerHTML = platos
-      .map((p) => U.tarjetaPlato(p, { etiqueta: etiquetas[p.tag], icono: iconos[p.cat] }))
+      .map((p) => U.tarjetaPlato(p, { etiqueta: etiquetas[p.tag], icono: iconos[p.cat],
+        conMaximo: recibeDomicilios(U.sucursal(unidadPortal)) }))
       .join('');
     U.revisarDescripciones(cont);
   }
@@ -678,7 +679,7 @@
         'error'
       );
 
-    if (!U.cabeEnPedido(carrito.items(), p.id, p.nombre)) return;
+    if (!esRecogerEn(unidadPortal) && !U.cabeEnPedido(carrito.items(), p.id, p.nombre)) return;
 
     // (58) Si deja elegir (la gaseosa del combo), el cliente elige primero
     U.elegirCambios(p, function (r) {
@@ -1021,7 +1022,10 @@
      Preguntando aquí, y no en cada sitio, no hay forma de que se escape
      un pedido «para recoger» en un local que no recoge. */
   function esRecoger() {
-    const suc = U.sucursal(borrador.sucursalId);
+    return esRecogerEn(borrador.sucursalId);
+  }
+  function esRecogerEn(sucursalId) {
+    const suc = U.sucursal(sucursalId);
     if (!puedeRecoger(suc)) return false;
     // Con los domicilios pausados (migración 57) lo único que queda es recoger
     return borrador.entrega === 'recoger' || !recibeDomicilios(suc);
@@ -1931,7 +1935,7 @@
       const mas = e.target.closest('[data-mas]');
       if (mas) {
         const it = carrito.items()[Number(mas.dataset.mas)];
-        if (it && !U.cabeEnPedido(carrito.items(), it.refId, it.nombre)) return;
+        if (it && !esRecogerEn(it.sucursalId || unidadPortal) && !U.cabeEnPedido(carrito.items(), it.refId, it.nombre)) return;
         return carrito.cambiarCantidad(Number(mas.dataset.mas), 1);
       }
 

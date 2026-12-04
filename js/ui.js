@@ -705,7 +705,8 @@ NASCAR.UI = (function () {
   }
 
   /* (71) ¿Cabe uno más de este producto? Suma todas sus líneas. Si pasa
-     del máximo lo dice y responde false. La base exige lo mismo. */
+     del máximo lo dice y responde false. La base exige lo mismo. Es sólo de
+     los domicilios (74): quien vende en el sitio no lo llama. */
   function cabeEnPedido(items, refId, nombre) {
     const S = NASCAR.Store;
     const tope = S && S.maximoPorPedido ? S.maximoPorPedido(refId) : 0;
@@ -713,7 +714,7 @@ NASCAR.UI = (function () {
     const van = (items || []).reduce((s, x) => s + (x.refId === refId ? Number(x.cantidad) || 0 : 0), 0);
     if (van + 1 <= tope) return true;
     toast('Puedes pedir máximo ' + tope + (tope === 1 ? ' unidad' : ' unidades') + ' de ' +
-      (nombre || 'este producto') + ' por pedido.', 'error');
+      (nombre || 'este producto') + ' por domicilio.', 'error');
     return false;
   }
 
@@ -1085,8 +1086,9 @@ NASCAR.UI = (function () {
              (revisarDescripciones); al tocarlo se lee completa. */
           '<button type="button" class="plato__mas" data-desc-mas aria-expanded="false">Ver más</button>'
         : '') +
-      (NASCAR.Store && NASCAR.Store.maximoPorPedido && NASCAR.Store.maximoPorPedido(plato.id)
-        ? '<span class="mini tenue">Máximo ' + NASCAR.Store.maximoPorPedido(plato.id) + ' por pedido</span>'
+      // (74) Sólo donde se pide a domicilio
+      (o.conMaximo && NASCAR.Store.maximoPorPedido(plato.id)
+        ? '<span class="mini tenue">Máximo ' + NASCAR.Store.maximoPorPedido(plato.id) + ' por domicilio</span>'
         : '') +
       '<div class="plato__pie">' +
       '<span class="plato__precio">' + money(plato.precio) + '</span>' +

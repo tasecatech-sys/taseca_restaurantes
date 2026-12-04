@@ -344,7 +344,7 @@ NASCAR.Caja = (function () {
   function agregar(refId) {
     const p = carta().find((x) => x.id === refId);
     if (!p) return;
-    if (!U.cabeEnPedido(ticket, p.id, p.nombre)) return; // (71)
+    if (enDomicilio() && !U.cabeEnPedido(ticket, p.id, p.nombre)) return; // (74) sólo a domicilio
     /* (58) Si el producto deja elegir (la gaseosa del combo), primero se
        pregunta. El mismo combo con otra gaseosa es otra línea. */
     U.elegirCambios(p, function (r) {
@@ -367,7 +367,7 @@ NASCAR.Caja = (function () {
 
   function cambiar(i, delta) {
     if (!ticket[i]) return;
-    if (delta > 0 && !U.cabeEnPedido(ticket, ticket[i].refId, ticket[i].nombre)) return; // (71)
+    if (delta > 0 && enDomicilio() && !U.cabeEnPedido(ticket, ticket[i].refId, ticket[i].nombre)) return; // (74)
     ticket[i].cantidad += delta;
     if (ticket[i].cantidad <= 0) ticket.splice(i, 1);
     pintarTicket();

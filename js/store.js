@@ -4098,9 +4098,9 @@ NASCAR.Store = (function () {
     if (subtotal < minimo)
       throw new Error('El pedido mínimo para domicilio es $' + minimo.toLocaleString('es-CO') + ' en productos.');
     items.forEach(function (it) {
-      const tope = it.origen === 'carta' ? maximoPorPedido(it.refId, eid) : 0;
+      const tope = datos.tipo === 'domicilio' && it.origen === 'carta' ? maximoPorPedido(it.refId, eid) : 0; // (74)
       const van = items.reduce((s, x) => s + (x.origen === 'carta' && x.refId === it.refId ? x.cantidad : 0), 0);
-      if (tope && van > tope) throw new Error('Puedes pedir máximo ' + tope + (tope === 1 ? ' unidad' : ' unidades') + ' de ' + it.nombre + ' por pedido.');
+      if (tope && van > tope) throw new Error('Puedes pedir máximo ' + tope + (tope === 1 ? ' unidad' : ' unidades') + ' de ' + it.nombre + ' por domicilio.');
     });
     items.forEach(function (it) {
       if (it.origen !== 'carta') return;

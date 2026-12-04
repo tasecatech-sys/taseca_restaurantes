@@ -242,8 +242,6 @@
     m.raiz.addEventListener('click', function (e) {
       const mas = e.target.closest('[data-mas]');
       if (mas) {
-        const it = carrito.items()[Number(mas.dataset.mas)];
-        if (it && !U.cabeEnPedido(carrito.items(), it.refId, it.nombre)) return;
         carrito.cambiarCantidad(Number(mas.dataset.mas), 1);
         return pintar();
       }
@@ -423,7 +421,6 @@
       if (c) {
         const p = S.getCarta({ sucursalId: sucursalId }).find((x) => x.id === c.dataset.addCarta);
         if (!p || !p.disponible) return U.toast('Ese plato no está disponible.', 'error');
-        if (!U.cabeEnPedido(carrito.items(), p.id, p.nombre)) return;
         // (58) Si deja elegir (la gaseosa del combo), se elige primero
         return U.elegirCambios(p, function (r) {
           carrito.agregar(U.conCambios({ refId: p.id, nombre: p.nombre, precio: p.precio, origen: 'carta' }, r), 1);
