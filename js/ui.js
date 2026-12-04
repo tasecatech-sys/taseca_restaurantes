@@ -895,14 +895,14 @@ NASCAR.UI = (function () {
     return 'https://wa.me/' + num + (mensaje ? '?text=' + encodeURIComponent(mensaje) : '');
   }
 
-  /* En el celular WhatsApp se abre desde la misma pestaña: con una nueva,
-     los navegadores de Instagram o Facebook no hacen nada. En el
-     computador sí va aparte, para no perder el pedido de la vista. */
+  /* WhatsApp va en pestaña aparte, para que el pedido siga en la suya. Sólo
+     dentro de Instagram, Facebook y similares va en la misma: ahí una
+     pestaña nueva no abre nada. */
   function botonWhatsApp(enlace, texto) {
     if (!enlace) return '';
-    const celular = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const dentroDeApp = /FBAN|FBAV|Instagram|TikTok|musical_ly|BytedanceWebview|Line\/|; wv\)/i.test(navigator.userAgent || '');
     return '<a class="btn btn--bloque btn--whatsapp" href="' + esc(enlace) + '"' +
-      (celular ? '' : ' target="_blank"') + ' rel="noopener">💬 ' + esc(texto) + '</a>';
+      (dentroDeApp ? '' : ' target="_blank"') + ' rel="noopener">💬 ' + esc(texto) + '</a>';
   }
 
   /* ---------------------------------------------------------------

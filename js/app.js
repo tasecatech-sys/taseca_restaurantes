@@ -574,6 +574,7 @@
     $('#carritoFondo').classList.remove('is-abierto');
     document.body.style.overflow = '';
     if (paso === 'listo') {
+      olvidarListo();
       carrito.vaciar();
       borrador.comprobante = null;
       borrador.referencia = '';
@@ -1402,6 +1403,34 @@
     }
   }
 
+  /* Al ir a WhatsApp el celular puede recargar esta página al volver. El
+     pedido recién enviado se guarda en la pestaña para volver a mostrarlo,
+     hasta que el cliente lo cierre o pase media hora. */
+  const CLAVE_LISTO = 'nascar.listo.' + empresaPortal;
+
+  function guardarListo() {
+    try {
+      sessionStorage.setItem(CLAVE_LISTO, JSON.stringify({ ts: Date.now(), pedido: ultimoPedido, aviso: avisoPago }));
+    } catch (e) { /* sin almacenamiento: sólo no se restaura */ }
+  }
+
+  function olvidarListo() {
+    try { sessionStorage.removeItem(CLAVE_LISTO); } catch (e) { /* nada */ }
+  }
+
+  function restaurarListo() {
+    let g = null;
+    try { g = JSON.parse(sessionStorage.getItem(CLAVE_LISTO) || 'null'); } catch (e) { /* nada */ }
+    if (!g || !g.pedido || !g.pedido.codigo) return;
+    if (Date.now() - g.ts > 30 * 60 * 1000) return olvidarListo();
+    if (sedeFija && Number(g.pedido.sucursalId) !== Number(sedeFija)) return;
+    ultimoPedido = g.pedido;
+    avisoPago = g.aviso || '';
+    paso = 'listo';
+    pintarCarrito();
+    abrirCarrito();
+  }
+
   /* --- Paso 4: confirmación ------------------------------------- */
   function pintarPasoListo() {
     const p = ultimoPedido;
@@ -1614,6 +1643,7 @@
     /* Ya: si el cliente se va a WhatsApp sin tocar «Listo» y vuelve, no puede
        encontrar el carrito lleno y pedir dos veces. «listo» pinta ultimoPedido. */
     carrito.vaciar();
+    guardarListo();
     pintarCarrito();
     U.toast('¡Pedido ' + pedido.codigo + ' enviado a cocina!');
     /* El pedido entró igual; lo que no entró es el reporte del pago. Se
@@ -2024,6 +2054,7 @@
     conectarEventos();
     pintarCarrito();
     U.iniciarComunes();
+    restaurarListo();
     pedirEleccionDeSede(); // varias sedes sin enlace de sede, o enlace de una sede que no es de aquí
 
     /* Si el panel cambia algo —carta, precios, sucursales, datos del
