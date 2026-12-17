@@ -257,6 +257,7 @@ NASCAR.Caja = (function () {
       });
       $('#mvQuien').addEventListener('change', pintarMisVentas);
       $('#mvBuscar').addEventListener('input', pintarMisVentas);
+      $('#mvProducto').addEventListener('change', pintarMisVentas);
     }
 
     /* 🍳 Cocina con comanda: listo, reimprimir y la estación de este equipo */
@@ -1291,6 +1292,27 @@ NASCAR.Caja = (function () {
     return '<span class="badge badge--linea">Cobrada · ' + U.esc(S.ETIQUETA_ESTADO[p.estado] || p.estado) + '</span>';
   }
 
+  /* El selector «Producto»: la carta de la sede más lo que se vendió en la
+     jornada y ya no está en la carta (menú del día, productos retirados).
+     Devuelve el elegido; si ya no está en la lista, vuelve a «Todos». */
+  function opcionesProductoMisVentas(pedidos) {
+    const sel = $('#mvProducto');
+    if (!sel) return '';
+    const nombres = {};
+    S.getCarta({ sucursalId: sucursal(), personal: true, todas: true }).forEach((p) => (nombres[p.nombre] = true));
+    pedidos.forEach((p) => (p.items || []).forEach((it) => (nombres[it.nombre] = true)));
+    const lista = Object.keys(nombres).sort((a, b) => a.localeCompare(b, 'es'));
+    const actual = sel.value;
+    const firma = lista.join('|');
+    if (sel.dataset.firma !== firma) {
+      sel.dataset.firma = firma;
+      sel.innerHTML = '<option value="">Todos los productos</option>' +
+        lista.map((n) => '<option value="' + U.esc(n) + '">' + U.esc(n) + '</option>').join('');
+      sel.value = lista.indexOf(actual) >= 0 ? actual : '';
+    }
+    return sel.value;
+  }
+
   function pintarMisVentas() {
     const dia = jornadaMisVentas();
     U.$$('[data-mv-dia]', ctx.raiz).forEach(function (b) {
@@ -1308,15 +1330,28 @@ NASCAR.Caja = (function () {
     const plano = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
     const q = plano($('#mvBuscar').value.trim());
 
-    const lista = S.getPedidos({ sucursalId: sucursal(), fecha: dia, porJornada: true })
+    const delDia = S.getPedidos({ sucursalId: sucursal(), fecha: dia, porJornada: true });
+    const producto = opcionesProductoMisVentas(delDia);
+
+    const lista = delDia
       .filter((p) => !soloMias || esMia(p))
+      .filter((p) => !producto || (p.items || []).some((it) => it.nombre === producto))
       .filter((p) => !q || plano(p.codigo).indexOf(q) >= 0 || plano(textoProductos(p)).indexOf(q) >= 0);
 
     const anuladas = lista.filter((p) => p.estado === 'anulado' || p.estado === 'cancelado').length;
+    /* Con un producto elegido, cuántas unidades suman esas facturas
+       (sin las anuladas ni canceladas, que no son venta). */
+    const unidades = producto
+      ? lista.filter((p) => p.estado !== 'anulado' && p.estado !== 'cancelado')
+          .reduce((s, p) => s + (p.items || []).filter((it) => it.nombre === producto)
+            .reduce((a, it) => a + (Number(it.cantidad) || 0), 0), 0)
+      : 0;
     $('#mvCuenta').textContent = lista.length
       ? lista.length + (lista.length === 1 ? ' factura' : ' facturas') +
+        (producto ? ' con ' + producto : '') +
         (anuladas ? ' (' + anuladas + ' anulada' + (anuladas === 1 ? '' : 's') + ')' : '') +
-        (soloMias ? (lista.length === 1 ? ' registrada' : ' registradas') + ' por ti' : ' de la sede') + '.'
+        (soloMias ? (lista.length === 1 ? ' registrada' : ' registradas') + ' por ti' : ' de la sede') +
+        (producto ? ' · ' + unidades + (unidades === 1 ? ' unidad vendida' : ' unidades vendidas') : '') + '.'
       : '';
 
     $('#mvLista').innerHTML = lista.length
@@ -1336,7 +1371,8 @@ NASCAR.Caja = (function () {
           );
         }).join('')
       : '<tr><td colspan="7"><div class="vacio" style="border:0">' +
-        (q ? 'Ninguna factura coincide con la búsqueda.'
+        (producto ? 'Ninguna factura de esta jornada tiene «' + U.esc(producto) + '».'
+           : q ? 'Ninguna factura coincide con la búsqueda.'
            : soloMias ? 'No has registrado ventas en esta jornada.'
            : 'No hay ventas en esta jornada.') +
         '</div></td></tr>';
