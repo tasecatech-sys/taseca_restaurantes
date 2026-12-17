@@ -886,6 +886,20 @@
         </div>
       </div>
 
+      <!-- Todo lo vendido, producto por producto (no sólo el top) -->
+      <div class="caja mb-24">
+        <div class="fila" style="align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+          <h3 style="margin:0">Ventas por producto</h3>
+          <div class="crece"></div>
+          <label class="campo" style="margin:0"><input class="input" type="search" id="vpBuscar" placeholder="Buscar producto…" style="min-width:180px"></label>
+          <label class="mini" style="display:flex;align-items:center;gap:6px;cursor:pointer">
+            <input type="checkbox" id="vpTodos"> Ver también lo que no se vendió
+          </label>
+          <button class="btn btn--fantasma btn--sm" id="btnCSVProductos">⬇ CSV productos</button>
+        </div>
+        <div id="ventasProductos"></div>
+      </div>
+
       <div class="rejilla-cajas mb-24">
         <div class="caja">
           <h3>Por método de pago</h3>

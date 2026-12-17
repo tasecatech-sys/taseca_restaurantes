@@ -2410,6 +2410,9 @@
     );
 
     $('#btnCSV').addEventListener('click', descargarCSV);
+    $('#btnCSVProductos').addEventListener('click', descargarCSVProductos);
+    $('#vpTodos').addEventListener('change', pintarVentas);
+    $('#vpBuscar').addEventListener('input', pintarVentas);
 
     $('#tablaVentas').addEventListener('click', function (e) {
       const v = e.target.closest('[data-ver]');
@@ -2452,6 +2455,8 @@
           .map((p) => barra(p.nombre, p.cantidad + ' und · ' + U.money(p.total), (p.cantidad / maxPlato) * 100))
           .join('')
       : '<p class="tenue mini">Sin datos.</p>';
+
+    $('#ventasProductos').innerHTML = tablaProductosVendidos(v);
 
     /* Cómo se llama cada medio de pago. Sale de la configuración de la
        empresa y no de un mapa fijo: desde que Nequi, Daviplata y Bre-B son
@@ -2555,6 +2560,79 @@
           )
           .join('')
       : '<tr><td colspan="8"><div class="vacio" style="border:0">Sin pedidos en el rango seleccionado.</div></td></tr>';
+  }
+
+  /* VENTAS POR PRODUCTO: todo lo de la carta que se vendió en el rango,
+     con cantidad y valor (no sólo el top 10). Con «ver también lo que no
+     se vendió» se suman en cero los productos de la carta de la sede que
+     no salieron: así se lee la carta completa. */
+  function filasProductosVendidos(v) {
+    const filas = v.productos.map((p) => Object.assign({}, p));
+    if ($('#vpTodos') && $('#vpTodos').checked) {
+      const vendidos = {};
+      filas.forEach((f) => (vendidos[f.nombre] = true));
+      S.getCarta({ sucursalId: sucursalGlobal || null, personal: true }).forEach(function (p) {
+        if (!vendidos[p.nombre]) filas.push({ nombre: p.nombre, cantidad: 0, total: 0, pedidos: 0, refId: p.id });
+      });
+    }
+    const cats = {};
+    S.getCategorias().forEach((c) => (cats[c.id] = c.nombre));
+    filas.forEach(function (f) {
+      const prod = f.refId ? S.getPlatoCarta(f.refId) : null;
+      // Lo que no es de la carta es del menú del día (plato del chef o armado)
+      f.categoria = prod ? cats[prod.cat] || '' : /^(d|armado)/.test(f.refId || '') ? 'Menú del día' : '';
+    });
+    return filas;
+  }
+
+  function tablaProductosVendidos(v) {
+    const buscar = String(($('#vpBuscar') && $('#vpBuscar').value) || '').trim().toLowerCase();
+    let filas = filasProductosVendidos(v);
+    if (buscar) filas = filas.filter((f) => (f.nombre + ' ' + f.categoria).toLowerCase().indexOf(buscar) >= 0);
+    if (!filas.length) return '<p class="tenue mini">' + (buscar ? 'Ningún producto con ese nombre.' : 'Sin ventas en el rango.') + '</p>';
+    const und = filas.reduce((a, f) => a + f.cantidad, 0);
+    const total = filas.reduce((a, f) => a + f.total, 0);
+    return (
+      '<div class="tabla-wrap"><table class="tabla">' +
+      '<thead><tr><th>Producto</th><th>Categoría</th><th class="derecha">Cantidad</th>' +
+      '<th class="derecha">Valor vendido</th><th class="derecha">% del valor</th></tr></thead><tbody>' +
+      filas
+        .map(
+          (f) =>
+            '<tr' + (f.cantidad ? '' : ' class="tenue"') + '>' +
+            '<td>' + U.esc(f.nombre) + '</td>' +
+            '<td class="mini tenue">' + U.esc(f.categoria) + '</td>' +
+            '<td class="derecha"><b>' + f.cantidad + '</b></td>' +
+            '<td class="derecha">' + U.money(f.total) + '</td>' +
+            '<td class="derecha mini">' + (total ? Math.round((f.total / total) * 1000) / 10 : 0) + '%</td>' +
+            '</tr>'
+        )
+        .join('') +
+      '<tr><td><b>Total' + (buscar ? ' (filtrado)' : '') + '</b></td><td></td>' +
+      '<td class="derecha"><b>' + und + '</b></td><td class="derecha"><b>' + U.money(total) + '</b></td><td></td></tr>' +
+      '</tbody>' +
+      '</table></div>' +
+      '<p class="mini tenue" style="margin:8px 0 0">El valor es el de los productos, sin domicilio ni recargo del medio de pago. ' +
+      'No cuenta pedidos cancelados ni anulados.</p>'
+    );
+  }
+
+  function descargarCSVProductos() {
+    const desde = $('#vDesde').value || S.hoyOperativo();
+    const hasta = $('#vHasta').value || desde;
+    const v = S.ventas(desde, hasta, sucursalGlobal || null);
+    const filas = filasProductosVendidos(v);
+    if (!filas.length) return U.toast('No hay productos vendidos en el rango.', 'error');
+    const cab = ['Producto', 'Categoria', 'Cantidad', 'Valor', 'Desde', 'Hasta', 'Sucursal'];
+    const suc = sucursalGlobal ? U.sucursal(sucursalGlobal).nombre : 'Todas';
+    const csv =
+      '\ufeff' +
+      [cab]
+        .concat(filas.map((f) => [f.nombre, f.categoria, f.cantidad, f.total, desde, hasta, suc]))
+        .map((f) => f.map((c) => '"' + String(c).replace(/"/g, '""') + '"').join(';'))
+        .join('\r\n');
+    descargar(csv, 'productos-vendidos-' + desde + '_a_' + hasta + '.csv', 'text/csv;charset=utf-8');
+    U.toast('CSV descargado (' + filas.length + ' productos).');
   }
 
   function barra(nombre, valor, pct) {

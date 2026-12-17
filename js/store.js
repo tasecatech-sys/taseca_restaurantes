@@ -4763,6 +4763,10 @@ NASCAR.Store = (function () {
       porSucursal: {},
       porDia: {},
       topPlatos: [],
+      /* TODO lo vendido, producto por producto (no sólo los 10 primeros):
+         cuántos combos, cuántos pollos… El cierre cuenta el stock; esto
+         dice cuánto se VENDIÓ de cada cosa de la carta. */
+      productos: [],
       pendientesCobro: 0,
       montoPendiente: 0,
       /* CUÁNTO ENTRÓ POR RECARGO DEL MÉTODO DE PAGO.
@@ -4824,16 +4828,18 @@ NASCAR.Store = (function () {
 
       p.items.forEach(function (it) {
         const k = it.nombre;
-        conteoPlatos[k] = conteoPlatos[k] || { nombre: k, cantidad: 0, total: 0 };
+        conteoPlatos[k] = conteoPlatos[k] || { nombre: k, cantidad: 0, total: 0, pedidos: 0, refId: it.refId || null };
         conteoPlatos[k].cantidad += it.cantidad;
         conteoPlatos[k].total += it.precio * it.cantidad;
+        conteoPlatos[k].pedidos += 1;
       });
     });
 
     r.ticketPromedio = pedidos.length ? Math.round(r.total / pedidos.length) : 0;
-    r.topPlatos = Object.values(conteoPlatos)
-      .sort((a, b) => b.cantidad - a.cantidad)
-      .slice(0, 10);
+    r.productos = Object.values(conteoPlatos).sort(
+      (a, b) => b.cantidad - a.cantidad || a.nombre.localeCompare(b.nombre, 'es')
+    );
+    r.topPlatos = r.productos.slice(0, 10);
 
     return r;
   }
