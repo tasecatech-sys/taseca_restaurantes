@@ -347,6 +347,13 @@ NASCAR.Auth = (function () {
    */
   function exigir(permiso, opciones) {
     if (puede(permiso)) return true;
+    /* Sin usuario no es falta de permiso: la sesión venció (dura unas
+       horas) con el panel abierto. Decir «tu perfil (—) no tiene
+       permiso» mandaba a buscar un permiso que el admin sí tiene. */
+    if (!getUsuarioActual()) {
+      avisarSesionVencida();
+      return false;
+    }
     const silencio = opciones && opciones.silencioso;
     if (!silencio && NASCAR.UI) {
       NASCAR.UI.toast(motivoDelBloqueo(permiso), 'error');
@@ -498,7 +505,58 @@ NASCAR.Auth = (function () {
   }
 
   function salir() {
+    saliendo = true;
     S.logout();
+  }
+
+  /* =================================================================
+     SESIÓN VENCIDA CON EL PANEL ABIERTO
+
+     El acceso dura unas horas. Si el panel se queda abierto más que eso,
+     la base empieza a responder «no autorizado» y la sesión se borra,
+     pero la pantalla seguía ahí: cualquier botón decía «Tu perfil (—)
+     no tiene permiso». Ahora se avisa en cuanto se nota y se vuelve a
+     la entrada.
+     ================================================================= */
+  let saliendo = false;
+  let avisoVencida = false;
+
+  function avisarSesionVencida() {
+    if (avisoVencida || saliendo) return;
+    avisoVencida = true;
+    const volver = function () {
+      try {
+        S.establecerSesion(null);
+      } catch (e) {}
+      location.reload();
+    };
+    const U = NASCAR.UI;
+    if (!U || !U.modal) return volver();
+    const m = U.modal({
+      titulo: 'Tu sesión venció',
+      ancho: 440,
+      contenido:
+        '<p style="margin-top:0">Por seguridad, la sesión dura unas horas y este panel estuvo abierto más tiempo.</p>' +
+        '<p>Vuelve a entrar con tu usuario y PIN. Lo que no alcanzaste a guardar no quedó registrado.</p>' +
+        '<div class="fila fila--fin"><button class="btn btn--rojo" data-reentrar>Entrar de nuevo</button></div>',
+      alCerrar: volver,
+    });
+    m.raiz.querySelector('[data-reentrar]').onclick = volver;
+  }
+
+  /* Si ya pasó la hora de vencimiento, se avisa sin esperar a que alguien
+     toque un botón (el PC que despertó, la pestaña que se retoma). */
+  function vigilarSesion() {
+    const u = getUsuarioActual();
+    if (u && u.expira && new Date(u.expira).getTime() <= Date.now()) avisarSesionVencida();
+  }
+  if (typeof window !== 'undefined' && window.setInterval) {
+    setTimeout(vigilarSesion, 0);
+    setInterval(vigilarSesion, 20000);
+    // Al volver a la pestaña (el celular de la caja, el PC que se suspendió)
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) vigilarSesion();
+    });
   }
 
   /* Datos para guardar en los registros: quién hizo qué, y en qué empresa. */
