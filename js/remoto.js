@@ -102,10 +102,21 @@ NASCAR.Remoto = (function () {
     return s && s.token ? s.token : null;
   }
 
+  /* La base dijo «no autorizado»: la sesión ya no sirve (dura 12 horas).
+     Se borra y, si había alguien adentro, el panel lo avisa y pide entrar
+     (auth.js). Antes quedaba la pantalla abierta sin sesión: la carta se
+     refrescaba como la del público -sin lo «solo personal», como la
+     gaseosa 350- y los botones decían «Tu perfil (—) no tiene permiso». */
+  function perderSesion() {
+    const habia = !!token();
+    S.establecerSesion(null);
+    if (habia && NASCAR.Auth && NASCAR.Auth.avisarSesionVencida) setTimeout(NASCAR.Auth.avisarSesionVencida, 0);
+  }
+
   function mensajeDeError(xhr) {
     if (xhr.status === 0) return 'No hay conexión con la base de datos. ¿Está encendido PostgREST?';
     if (xhr.status === 401) {
-      S.establecerSesion(null);
+      perderSesion();
       return 'Tu sesión venció. Vuelve a entrar.';
     }
     try {
@@ -231,7 +242,7 @@ NASCAR.Remoto = (function () {
     if (t) h.Authorization = 'Bearer ' + t;
     return fetch(CFG.url + ruta, { headers: h }).then(function (r) {
       if (r.status === 401) {
-        S.establecerSesion(null);
+        perderSesion();
         throw new Error('sesión vencida');
       }
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -658,10 +669,16 @@ NASCAR.Remoto = (function () {
     /* Todo el arranque en un viaje. Con sesión vienen además los usuarios y
        los pedidos del día; si el token ya no sirve, se repite sin él y el
        catálogo entra igual -de la sesión se encarga cargarDatosDeSesion()-. */
+    const conToken = !!token();
     try {
       arranque = rpc('arranque', { p_empresa: codigo });
     } catch (err) {
-      if (!token()) throw err;
+      /* Sólo se repite sin sesión cuando la sesión ya no sirve (el 401 la
+         borra). Con la sesión viva, un tropiezo de la red NO se tapa con
+         la carta del público, que no trae lo «solo personal»: el mostrador
+         perdía la gaseosa 350 hasta el siguiente refresco. Se queda la
+         carta que ya había y se reintenta en el próximo ciclo. */
+      if (!conToken || token()) throw err;
       arranque = rpc('arranque', { p_empresa: codigo }, false);
     }
 
@@ -940,8 +957,12 @@ NASCAR.Remoto = (function () {
         token: r.token,
         expira: r.expira,
       });
-      // Alguien de otra empresa entra desde esta dirección: se carga la suya
-      if (!empresa || empresa.codigo !== r.empresa_codigo) cargarCatalogo();
+      /* La carta se pide otra vez, ya con la sesión. La que cargó la
+         pantalla de entrada vino sin ella, y la base no manda lo «solo
+         personal» (gaseosa 350…) a quien no ha entrado: el mostrador no
+         lo mostraba hasta la primera venta o el refresco de 5 minutos.
+         También trae la carta de la empresa de quien entra, si es otra. */
+      cargarCatalogo();
       cargarDatosDeSesion();
       return true;
     },

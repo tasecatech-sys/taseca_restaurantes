@@ -600,6 +600,7 @@ NASCAR.Auth = (function () {
     esPlataforma: esPlataforma,
     rolesDeEmpresa: rolesDeEmpresa,
     exigir: exigir,
+    avisarSesionVencida: avisarSesionVencida,
     puedeTransicion: puedeTransicion,
 
     seccionesVisibles: seccionesVisibles,
