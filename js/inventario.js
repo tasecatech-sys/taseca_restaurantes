@@ -2501,7 +2501,7 @@ NASCAR.Inventario = (function () {
         '<div class="rejilla-2"><label class="campo"><span>Jornada del conteo</span>' +
         '<input class="input" type="date" id="bcFecha" value="' + hoyOp + '"></label>' +
         '<label class="campo"><span>Buscar</span><input class="input" id="bcBuscar" placeholder="Pollo, papa…"></label></div>' +
-        '<div class="tabla-wrap" style="max-height:46vh;overflow:auto"><table class="tabla"><thead><tr>' +
+        '<div class="tabla-wrap" style="max-height:46vh;overflow:auto"><table class="tabla" style="min-width:0"><thead><tr>' +
         '<th>Producto</th><th class="col-num">Sistema</th><th class="col-num" style="width:120px">Contado</th></tr></thead><tbody>' +
         filas.map(function (f) {
           return '<tr data-bc-fila="' + U.esc((f.nombre + ' ' + f.codigo).toLowerCase()) + '">' +
