@@ -139,6 +139,11 @@ NASCAR.TIPOS_ENTRADA = [
      movimiento de la jornada de hoy. No se registra a mano — por eso
      `automatico`, que lo saca del desplegable de Entradas. */
   { id: 'retorno_anulacion', nombre: 'Retorno por anulación de factura', automatico: true },
+
+  /* (75) Bodega: los genera el cuadro 📦 Bodega de Entradas. */
+  { id: 'bodega_salida', nombre: 'Sacado de bodega', automatico: true },
+  { id: 'bodega_regreso', nombre: 'Devuelto a bodega', automatico: true },
+  { id: 'bodega_ajuste', nombre: 'Conteo de bodega', automatico: true },
 ];
 
 /* =========================================================================

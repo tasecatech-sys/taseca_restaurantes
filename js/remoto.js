@@ -284,6 +284,8 @@ NASCAR.Remoto = (function () {
       domicilioActivo: u.domicilio_activo !== false,
       // Pedido mínimo del domicilio, uno por sede (migración 71)
       pedidoMinimo: n(u.pedido_minimo_domicilio),
+      // Guarda en bodega: las compras entran a bodega y se sacan para vender (migración 75)
+      usaBodega: u.usa_bodega === true,
       // Lo propio de la sede en cada método de pago (migración 65)
       metodosPago: (u.metodos_pago || []).map((x) => ({
         id: x.metodo, activo: x.activo !== false, cuenta: x.cuenta || '', titular: x.titular || '',
@@ -1229,6 +1231,15 @@ NASCAR.Remoto = (function () {
       return aUnidad(r);
     },
 
+    /* ---- Bodega por sede (migración 75) ---- */
+    configurarBodega: function (sucursalId, activa) {
+      const r = rpc('configurar_bodega', { p_unidad_id: Number(sucursalId), p_activa: !!activa });
+      S.cargarRemoto({
+        sucursales: S.leerRemoto('sucursales', []).map((s) => (Number(s.id) === Number(sucursalId) ? aUnidad(r) : s)),
+      });
+      return aUnidad(r);
+    },
+
     configurarCajon: function (sucursalId, activo) {
       const r = rpc('configurar_cajon', { p_unidad_id: Number(sucursalId), p_activo: !!activo });
       S.cargarRemoto({
@@ -1594,6 +1605,9 @@ NASCAR.Remoto = (function () {
       // (64) Traslado entre sedes: las dos mitades se eliminan juntas
       trasladoId: e.traslado_id ? 'tr' + e.traslado_id : null,
       trasladoOtraSede: e.traslado_otra_sede || null,
+      // (75) Bodega: la fila es de la bodega; sacar/devolver/contar van enlazados
+      enBodega: e.en_bodega === true,
+      movimientoBodega: e.movimiento_bodega ? 'mb' + e.movimiento_bodega : null,
       historial: [],
     };
   }
@@ -1964,6 +1978,46 @@ NASCAR.Remoto = (function () {
       });
       despuesDeInventario();
       return { traslado: 'tr' + r.traslado_id, entradas: (r.entradas || []).map(aEntrada) };
+    },
+
+    /* (75) Sacar de bodega para vender, o devolver: −N/+N enlazados */
+    moverBodega: function (datos) {
+      const r = rpc('mover_bodega', {
+        p: {
+          unidad_id: Number(datos.sucursalId),
+          fecha: datos.fecha,
+          sentido: datos.sentido === 'devolver' ? 'devolver' : 'sacar',
+          codigo: datos.codigo || null,
+          despiece_id: datos.despieceId ? idDe('ds', datos.despieceId) : null,
+          cantidad: datos.cantidad === '' || datos.cantidad == null ? null : Number(datos.cantidad),
+          observacion: datos.observacion || '',
+        },
+      });
+      despuesDeInventario();
+      return { movimiento: 'mb' + r.movimiento_bodega, entradas: (r.entradas || []).map(aEntrada) };
+    },
+
+    contarBodega: function (datos) {
+      const r = rpc('contar_bodega', {
+        p: {
+          unidad_id: Number(datos.sucursalId),
+          fecha: datos.fecha,
+          observacion: datos.observacion || '',
+          conteos: (datos.conteos || []).filter((c) => c && c.cantidad !== '' && c.cantidad != null)
+            .map((c) => ({ codigo: c.codigo, cantidad: Number(c.cantidad) })),
+        },
+      });
+      despuesDeInventario();
+      return { movimiento: 'mb' + r.movimiento_bodega, ajustados: n(r.ajustados) };
+    },
+
+    getBodega: function (sucursalId, desde, hasta) {
+      const r = rpc('bodega_resumen', { p_unidad_id: Number(sucursalId), p_desde: desde, p_hasta: hasta });
+      return (r.filas || []).map((f) => ({
+        codigo: f.codigo, nombre: f.nombre, area: f.area,
+        inicial: n(f.inicial), entradas: n(f.entradas), traslados: n(f.traslados),
+        salidas: n(f.salidas), ajustes: n(f.ajustes), saldo: n(f.saldo),
+      }));
     },
 
     guardarEntradaDespiece: function (datos) {

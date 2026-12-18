@@ -2290,6 +2290,22 @@ NASCAR.Store = (function () {
     return hecha;
   }
 
+  /* (75) La sede guarda en bodega: lo comprado entra a bodega y se saca
+     para vender. */
+  function configurarBodega(sucursalId, activa) {
+    const eid = empresaActivaId();
+    const todas = leer(K.sucursales, null) || [];
+    let hecha = null;
+    escribir(K.sucursales, todas.map(function (s) {
+      if ((s.empresaId || EMPRESA_DEFECTO) !== eid || Number(s.id) !== Number(sucursalId)) return s;
+      hecha = Object.assign({}, s, { usaBodega: !!activa });
+      return hecha;
+    }));
+    hidratar();
+    if (!hecha) throw new Error('No se encontró la sede.');
+    return hecha;
+  }
+
   /* Numeración de facturas por sede (migración 62): con prefijo, la sede
      lleva su propia cuenta (S2-00001); vacío, sigue la de la empresa. */
   function configurarPrefijoFactura(sucursalId, prefijo) {
@@ -5441,6 +5457,9 @@ NASCAR.Store = (function () {
       throw new Error('La cantidad debe ser un número entero mayor que cero.');
     if (datos.tipoEntrada === 'traslado' || datos.tipoEntrada === 'traslado_salida')
       throw new Error('Los traslados se registran eligiendo la sede de origen.');
+    if (/^bodega_/.test(datos.tipoEntrada || ''))
+      throw new Error('Los movimientos de bodega se hacen desde el cuadro 📦 Bodega.');
+    const sede = getSucursal(datos.sucursalId);
 
     const ahora = new Date().toISOString();
     const entrada = {
@@ -5458,6 +5477,8 @@ NASCAR.Store = (function () {
       usuarioId: datos.usuarioId || null,
       usuarioNombre: datos.usuarioNombre || 'Administración',
       rolUsuario: datos.rolUsuario || null,
+      // (75) En una sede con bodega, lo comprado entra a la bodega
+      enBodega: (datos.tipoEntrada || 'compra') === 'compra' && !!(sede && sede.usaBodega),
       historial: [
         { ts: ahora, texto: 'Entrada registrada por ' + (datos.usuarioNombre || 'Administración') },
       ],
@@ -5505,6 +5526,8 @@ NASCAR.Store = (function () {
     if (lista[i].loteDespiece)
       throw new Error('Esta entrada salió del despiece «' + (lista[i].despiece || '') +
         '»: elimínala (se va el despiece completo) y regístralo de nuevo.');
+    if (lista[i].movimientoBodega)
+      throw new Error('Es un movimiento de bodega: elimínalo y regístralo de nuevo.');
 
     const cantidad = Number(datos.cantidad);
     if (datos.cantidad !== undefined && (!isFinite(cantidad) || cantidad <= 0 || Math.floor(cantidad) !== cantidad))
@@ -5542,14 +5565,24 @@ NASCAR.Store = (function () {
     /* Una entrada de despiece se va con todo su lote, y la de un traslado
        con su otra mitad (igual que en la base). */
     const lote = e && e.trasladoId ? todas.filter((x) => x.trasladoId === e.trasladoId)
+      : e && e.movimientoBodega ? todas.filter((x) => x.movimientoBodega === e.movimientoBodega)
       : e && e.loteDespiece ? todas.filter((x) => x.loteDespiece === e.loteDespiece) : [e];
     lote.forEach(function (x) {
+      if (x.enBodega) return; // la bodega no tiene cierre
       const permiso = entradaEditable(x);
       if (!permiso.editable) throw new Error(permiso.motivo);
     });
     const fuera = {};
     lote.forEach((x) => (fuera[x.id] = true));
-    escribir(K.entradas, todas.filter((x) => !fuera[x.id]));
+    const quedan = todas.filter((x) => !fuera[x.id]);
+    // (75) Lo que ya salió de bodega no puede dejarla en negativo
+    const negativos = lote.filter(function (x) {
+      return x.enBodega && saldoBodegaDe(quedan, x.sucursalId, x.codigo) < 0;
+    });
+    if (negativos.length)
+      throw new Error('No se puede eliminar: la bodega quedaría en negativo en ' +
+        negativos.map((x) => x.nombre).join(', ') + '. Parte de eso ya se sacó para vender.');
+    escribir(K.entradas, quedan);
     return true;
   }
 
@@ -5685,14 +5718,27 @@ NASCAR.Store = (function () {
         throw new Error('«' + prod.nombre + '» no está activo en ' + nomD + ': actívalo en Stock.');
     });
 
+    // (75) De una sede con bodega sale de la bodega: tiene que haber
+    const bodO = !!getSucursal(origen).usaBodega;
+    const bodD = !!getSucursal(destino).usaBodega;
+    if (bodO) {
+      const previas = leer(K.entradas, []);
+      items.forEach(function (x) {
+        const prod = getProductoInventario(x.codigo);
+        const hay = saldoBodegaDe(previas, origen, prod.codigo);
+        if (hay < x.cantidad)
+          throw new Error('En la bodega de ' + nomO + ' sólo hay ' + hay + ' de «' + prod.nombre + '»: no pueden salir ' + x.cantidad + '.');
+      });
+    }
+
     const traslado = 'tr' + id();
     const ahora = new Date().toISOString();
     const lista = leer(K.entradas, []);
     const creadas = [];
     items.forEach(function (x) {
       const prod = getProductoInventario(x.codigo);
-      [[origen, -x.cantidad, 'traslado_salida', 'Traslado a ' + nomD, nomD],
-       [destino, x.cantidad, 'traslado', 'Traslado desde ' + nomO, nomO]].forEach(function (lado) {
+      [[origen, -x.cantidad, 'traslado_salida', 'Traslado a ' + nomD, nomD, bodO],
+       [destino, x.cantidad, 'traslado', 'Traslado desde ' + nomO, nomO, bodD]].forEach(function (lado) {
         const e = {
           id: id(),
           empresaId: datos.empresaId || empresaActivaId(),
@@ -5710,6 +5756,7 @@ NASCAR.Store = (function () {
           rolUsuario: datos.rolUsuario || null,
           trasladoId: traslado,
           trasladoOtraSede: lado[4],
+          enBodega: lado[5],
           historial: [{ ts: ahora, texto: 'Traslado registrado por ' + (datos.usuarioNombre || 'Administración') }],
         };
         lista.push(e);
@@ -5720,13 +5767,199 @@ NASCAR.Store = (function () {
     return { traslado: traslado, entradas: creadas.filter((e) => e.cantidad > 0) };
   }
 
-  /* Total de entradas por código para una jornada y sucursal. */
+  /* Total de entradas por código para una jornada y sucursal (lo del
+     punto de venta: lo que sigue en bodega no entra al cruce). */
   function getEntradasPorProducto(fechaOperativa, sucursalId) {
     const mapa = {};
     getEntradas({ fecha: fechaOperativa, sucursalId: sucursalId }).forEach(function (e) {
+      if (e.enBodega) return;
       mapa[e.codigo] = (mapa[e.codigo] || 0) + e.cantidad;
     });
     return mapa;
+  }
+
+  /* ===============================================================
+     INVENTARIO · BODEGA (migración 75)
+
+     Una sede con bodega separa lo guardado de lo que está para vender.
+     Las compras entran a bodega; «sacar para vender» pasa N de la bodega
+     al punto de venta (eso es lo que ve el cruce) y «devolver», al revés.
+     «Contar bodega» deja el saldo en lo contado (el primer día, el saldo
+     inicial). El saldo es la suma de sus movimientos: no se guarda aparte.
+     =============================================================== */
+  function saldoBodegaDe(lista, sucursalId, codigo, hasta) {
+    return lista.reduce(function (s, e) {
+      if (!e.enBodega || Number(e.sucursalId) !== Number(sucursalId) || e.codigo !== codigo) return s;
+      if (hasta && e.fecha > hasta) return s;
+      return s + Number(e.cantidad || 0);
+    }, 0);
+  }
+
+  function saldoBodega(sucursalId, codigo) {
+    return saldoBodegaDe(leer(K.entradas, []), sucursalId, codigo);
+  }
+
+  function exigirBodega(sucursalId) {
+    const sede = getSucursal(sucursalId);
+    if (!sede || !sede.usaBodega) throw new Error('Esta sede no trabaja con bodega: actívala en Unidades.');
+    return sede;
+  }
+
+  function moverBodega(datos) {
+    const sucursalId = Number(datos.sucursalId);
+    exigirBodega(sucursalId);
+    exigirUnidadOperativa(sucursalId);
+    const sacar = datos.sentido !== 'devolver';
+    if (!datos.fecha || !/^\d{4}-\d{2}-\d{2}$/.test(datos.fecha)) throw new Error('Elige la jornada.');
+    if (datos.fecha > hoyOperativo()) throw new Error('No puede ser de una jornada futura.');
+    const n = Number(datos.cantidad);
+    if (!isFinite(n) || n <= 0 || Math.floor(n) !== n)
+      throw new Error('La cantidad debe ser un número entero mayor que cero.');
+
+    let items;
+    let obs = datos.observacion || '';
+    if (datos.despieceId) {
+      const d = getDespieces({ todos: true }).find((x) => x.id === datos.despieceId);
+      if (!d) throw new Error('Ese despiece no existe.');
+      items = (d.componentes || []).map((c) => ({ codigo: c.codigo, cantidad: n * c.cantidad }));
+      if (!items.length) throw new Error('El despiece «' + d.nombre + '» no dice en qué se reparte.');
+      obs = 'Despiece: ' + n + ' × ' + d.nombre + (obs ? ' · ' + obs : '');
+    } else {
+      items = [{ codigo: datos.codigo, cantidad: n }];
+    }
+    const lista = leer(K.entradas, []);
+    items.forEach(function (x) {
+      const prod = getProductoInventario(x.codigo);
+      if (!prod) throw new Error('El producto no existe en el catálogo de inventario.');
+      if (prod.activo === false || !esDeUnidad(prod, sucursalId))
+        throw new Error('«' + prod.nombre + '» no está activo en esta sede: actívalo en Stock.');
+      const cierre = buscarCierre(sucursalId, datos.fecha, prod.area);
+      if (cierre && cierre.estado === 'revisado')
+        throw new Error('El cierre de ' + prod.area + ' del ' + datos.fecha + ' ya fue revisado: esa jornada quedó congelada.');
+      if (sacar) {
+        const hay = saldoBodegaDe(lista, sucursalId, prod.codigo);
+        if (hay < x.cantidad)
+          throw new Error('En bodega sólo hay ' + hay + ' de «' + prod.nombre + '»: no se pueden sacar ' + x.cantidad +
+            '. Registra la compra que falta o cuenta la bodega.');
+      }
+    });
+
+    const mov = 'mb' + id();
+    const ahora = new Date().toISOString();
+    const creadas = [];
+    items.forEach(function (x) {
+      const prod = getProductoInventario(x.codigo);
+      [[true, sacar ? -x.cantidad : x.cantidad, sacar ? 'Sale de bodega para vender' : 'Vuelve a bodega'],
+       [false, sacar ? x.cantidad : -x.cantidad, sacar ? 'Sacado de bodega' : 'Devuelto a bodega']].forEach(function (lado) {
+        const e = {
+          id: id(),
+          empresaId: datos.empresaId || empresaActivaId(),
+          fecha: datos.fecha,
+          sucursalId: sucursalId,
+          codigo: prod.codigo,
+          nombre: prod.nombre,
+          area: prod.area,
+          cantidad: lado[1],
+          tipoEntrada: sacar ? 'bodega_salida' : 'bodega_regreso',
+          observacion: lado[2] + (obs ? ' · ' + obs : ''),
+          registrado: ahora,
+          usuarioId: datos.usuarioId || null,
+          usuarioNombre: datos.usuarioNombre || 'Administración',
+          rolUsuario: datos.rolUsuario || null,
+          enBodega: lado[0],
+          movimientoBodega: mov,
+          historial: [{ ts: ahora, texto: lado[2] + ' · ' + (datos.usuarioNombre || 'Administración') }],
+        };
+        lista.push(e);
+        creadas.push(e);
+      });
+    });
+    escribir(K.entradas, lista);
+    return { movimiento: mov, entradas: creadas };
+  }
+
+  /* El conteo deja cada producto contado en lo contado: una entrada de
+     ajuste por la diferencia (puede ser negativa). */
+  function contarBodega(datos) {
+    const sucursalId = Number(datos.sucursalId);
+    exigirBodega(sucursalId);
+    exigirUnidadOperativa(sucursalId);
+    if (!datos.fecha || !/^\d{4}-\d{2}-\d{2}$/.test(datos.fecha)) throw new Error('Elige la jornada del conteo.');
+    if (datos.fecha > hoyOperativo()) throw new Error('El conteo no puede ser de una jornada futura.');
+    const conteos = (datos.conteos || []).filter((c) => c && c.codigo && c.cantidad !== '' && c.cantidad != null);
+    if (!conteos.length) throw new Error('Escribe lo contado de al menos un producto.');
+    const lista = leer(K.entradas, []);
+    const mov = 'mb' + id();
+    const ahora = new Date().toISOString();
+    let ajustados = 0;
+    conteos.forEach(function (c) {
+      const prod = getProductoInventario(c.codigo);
+      if (!prod || prod.activo === false || !esDeUnidad(prod, sucursalId))
+        throw new Error('El producto ' + c.codigo + ' no está activo en esta sede.');
+      const contado = Number(c.cantidad);
+      if (!isFinite(contado) || contado < 0 || Math.floor(contado) !== contado)
+        throw new Error('Lo contado de «' + prod.nombre + '» debe ser un número entero, 0 o más.');
+    });
+    conteos.forEach(function (c) {
+      const prod = getProductoInventario(c.codigo);
+      const contado = Number(c.cantidad);
+      const hay = saldoBodegaDe(lista, sucursalId, prod.codigo, datos.fecha);
+      if (contado === hay) return;
+      lista.push({
+        id: id(),
+        empresaId: datos.empresaId || empresaActivaId(),
+        fecha: datos.fecha,
+        sucursalId: sucursalId,
+        codigo: prod.codigo,
+        nombre: prod.nombre,
+        area: prod.area,
+        cantidad: contado - hay,
+        tipoEntrada: 'bodega_ajuste',
+        observacion: 'Conteo de bodega: había ' + hay + ', se contaron ' + contado +
+          (datos.observacion ? ' · ' + datos.observacion : ''),
+        registrado: ahora,
+        usuarioId: datos.usuarioId || null,
+        usuarioNombre: datos.usuarioNombre || 'Administración',
+        rolUsuario: datos.rolUsuario || null,
+        enBodega: true,
+        movimientoBodega: mov,
+        historial: [{ ts: ahora, texto: 'Conteo de bodega · ' + (datos.usuarioNombre || 'Administración') }],
+      });
+      ajustados++;
+    });
+    escribir(K.entradas, lista);
+    return { movimiento: mov, ajustados: ajustados };
+  }
+
+  /* Por producto, entre dos jornadas: saldo inicial, entradas (compras),
+     traslados, salidas a venta (neto de lo devuelto), ajustes y saldo. */
+  function getBodega(sucursalId, desde, hasta) {
+    const movs = leer(K.entradas, []).filter((e) => e.enBodega && Number(e.sucursalId) === Number(sucursalId) && e.fecha <= hasta);
+    const filas = {};
+    getProductosInventario({ sucursalId: sucursalId }).forEach(function (p) {
+      filas[p.codigo] = { codigo: p.codigo, nombre: p.nombre, area: p.area, inicial: 0, entradas: 0, traslados: 0, salidas: 0, ajustes: 0 };
+    });
+    /* El PRIMER conteo de un producto (no tenía nada antes) es su saldo
+       inicial, no un ajuste. */
+    const vistos = {};
+    movs.sort((a, b) => (a.fecha === b.fecha ? (a.registrado < b.registrado ? -1 : 1) : a.fecha < b.fecha ? -1 : 1));
+    movs.forEach(function (e) {
+      const f = filas[e.codigo] = filas[e.codigo] ||
+        { codigo: e.codigo, nombre: e.nombre, area: e.area, inicial: 0, entradas: 0, traslados: 0, salidas: 0, ajustes: 0 };
+      const c = Number(e.cantidad || 0);
+      const arranque = e.tipoEntrada === 'bodega_ajuste' && !vistos[e.codigo];
+      vistos[e.codigo] = true;
+      if (e.fecha < desde || arranque) f.inicial += c;
+      else if (e.tipoEntrada === 'bodega_salida' || e.tipoEntrada === 'bodega_regreso') f.salidas -= c;
+      else if (e.tipoEntrada === 'bodega_ajuste') f.ajustes += c;
+      else if (e.tipoEntrada === 'traslado' || e.tipoEntrada === 'traslado_salida') f.traslados += c;
+      else f.entradas += c;
+    });
+    return Object.keys(filas).map(function (k) {
+      const f = filas[k];
+      f.saldo = f.inicial + f.entradas + f.traslados - f.salidas + f.ajustes;
+      return f;
+    }).sort((a, b) => (a.area === b.area ? a.nombre.localeCompare(b.nombre) : a.area < b.area ? -1 : 1));
   }
 
   /* ===============================================================
@@ -6887,6 +7120,7 @@ NASCAR.Store = (function () {
     getDomiciliarios: getDomiciliarios,
     configurarComanda: configurarComanda,
     configurarCajon: configurarCajon,
+    configurarBodega: configurarBodega,
     configurarPrefijoFactura: configurarPrefijoFactura,
     configurarDomicilio: configurarDomicilio,
     recibeDomicilios: recibeDomicilios,
@@ -6937,6 +7171,10 @@ NASCAR.Store = (function () {
     guardarEntradaDespiece: guardarEntradaDespiece,
     registrarTraslado: registrarTraslado,
     getEntradasPorProducto: getEntradasPorProducto,
+    saldoBodega: saldoBodega,
+    moverBodega: moverBodega,
+    contarBodega: contarBodega,
+    getBodega: getBodega,
 
     // gastos (salidas de dinero — separado de las ventas)
     ESTADOS_GASTO: ESTADOS_GASTO_IDS,

@@ -1841,7 +1841,15 @@ NASCAR.Inventario = (function () {
       const lote = entrada && entrada.loteDespiece
         ? S.getEntradas({}).filter((x) => x.loteDespiece === entrada.loteDespiece) : [];
       const otra = entrada && entrada.trasladoOtraSede ? entrada.trasladoOtraSede : 'la otra sede';
-      const pregunta = entrada && entrada.trasladoId
+      const pregunta = entrada && entrada.movimientoBodega
+        ? (entrada.tipoEntrada === 'bodega_ajuste'
+          ? '¿Eliminar este conteo de bodega? Se deshacen todos los ajustes de ese conteo.'
+          : '¿Eliminar este movimiento de bodega? ' +
+            (entrada.tipoEntrada === 'bodega_salida'
+              ? 'Lo sacado vuelve a la bodega y deja de contar en el cruce.'
+              : 'Lo devuelto sale otra vez de la bodega y vuelve a contar en el cruce.') +
+            (entrada.observacion && entrada.observacion.indexOf('Despiece:') >= 0 ? ' Se va el despiece completo.' : ''))
+        : entrada && entrada.trasladoId
         ? '¿Eliminar este traslado? Se deshace en las dos sedes: ' +
           (entrada.cantidad < 0 ? 'la mercancía vuelve a esta sede y sale de ' + otra
                                 : 'la mercancía sale de esta sede y vuelve a ' + otra) +
@@ -1861,6 +1869,29 @@ NASCAR.Inventario = (function () {
         }
       }, 'Sí, eliminar');
     });
+
+    /* (75) Cuadro 📦 Bodega */
+    ent.bodDesde = hoyOp;
+    ent.bodHasta = hoyOp;
+    const cajaBod = $('#enBodega');
+    if (cajaBod) {
+      cajaBod.addEventListener('click', function (e) {
+        if (e.target.closest('[data-bod-sacar]')) return abrirMoverBodega('sacar');
+        if (e.target.closest('[data-bod-devolver]')) return abrirMoverBodega('devolver');
+        if (e.target.closest('[data-bod-contar]')) return abrirContarBodega();
+        if (e.target.closest('[data-bod-todos]')) {
+          ent.bodTodos = !ent.bodTodos;
+          return pintarBodega();
+        }
+      });
+      cajaBod.addEventListener('change', function (e) {
+        if (e.target.matches('[data-bod-desde]')) ent.bodDesde = e.target.value || hoyOp;
+        else if (e.target.matches('[data-bod-hasta]')) ent.bodHasta = e.target.value || hoyOp;
+        else return;
+        if (ent.bodDesde > ent.bodHasta) ent.bodHasta = ent.bodDesde;
+        pintarBodega();
+      });
+    }
 
     if ($('#enFiltroArea')) {
       $('#enFiltroArea').innerHTML =
@@ -2166,7 +2197,9 @@ NASCAR.Inventario = (function () {
     const suc = (A && A.sucursalDelUsuario()) || ent.sucursalGlobal();
     if (suc) filtro.sucursalId = suc;
 
-    let lista = S.getEntradas(filtro);
+    /* (75) De un movimiento de bodega (sacar/devolver) se lista la mitad
+       del punto de venta; la de la bodega se ve en el cuadro 📦 Bodega. */
+    let lista = S.getEntradas(filtro).filter((e) => !(e.movimientoBodega && e.enBodega && e.tipoEntrada !== 'bodega_ajuste'));
 
     const q = (($('#enBuscar') && $('#enBuscar').value) || '').trim().toLowerCase();
     if (q)
@@ -2182,16 +2215,23 @@ NASCAR.Inventario = (function () {
 
     const sucActual = suc || U.sucursalPorDefectoId();
     if ($('#enSucursalActual')) $('#enSucursalActual').textContent = U.sucursal(sucActual).nombre;
+    const conBodega = !!(S.getSucursal(sucActual) || {}).usaBodega;
+    if ($('#enAvisoBodega'))
+      $('#enAvisoBodega').innerHTML = conBodega
+        ? ' Las <b>compras entran a 📦 bodega</b>: para venderlas, sácalas en el cuadro de arriba.' : '';
+    pintarBodega();
 
     if ($('#kpisEntradas')) {
-      const unidades = lista.reduce((s, e) => s + e.cantidad, 0);
+      // Lo que llegó: sin los movimientos internos de la bodega
+      const llegadas = lista.filter((e) => !e.movimientoBodega);
+      const unidades = llegadas.reduce((s, e) => s + e.cantidad, 0);
       const hoyOp = S.hoyOperativo();
-      const deHoy = lista.filter((e) => e.fecha === hoyOp);
+      const deHoy = llegadas.filter((e) => e.fecha === hoyOp);
       $('#kpisEntradas').innerHTML =
-        kpi('Entradas en el rango', lista.length, unidades + ' unidades') +
+        kpi('Entradas en el rango', llegadas.length, unidades + ' unidades') +
         kpi('Recibidas hoy', deHoy.length, deHoy.reduce((s, e) => s + e.cantidad, 0) + ' unidades', 'verde') +
-        kpi('Comidas', lista.filter((e) => e.area === 'comidas').length, '') +
-        kpi('Bar', lista.filter((e) => e.area === 'bar').length, '');
+        kpi('Comidas', llegadas.filter((e) => e.area === 'comidas').length, '') +
+        kpi('Bar', llegadas.filter((e) => e.area === 'bar').length, '');
     }
 
     if (!lista.length) {
@@ -2223,6 +2263,13 @@ NASCAR.Inventario = (function () {
             : '') +
           (e.loteDespiece ? ' <span class="badge badge--linea" title="Salió de un despiece: se elimina junto con el resto">🍗 ' +
             U.esc(e.despiece || 'Despiece') + '</span>' : '') +
+          (e.enBodega && !e.movimientoBodega
+            ? ' <span class="badge badge--azul" title="Entró a la bodega: no cuenta en el cruce hasta que se saque para vender">📦 a bodega</span>'
+            : e.tipoEntrada === 'bodega_ajuste'
+            ? ' <span class="badge badge--azul" title="Conteo de la bodega: no toca el cruce">📦 bodega</span>'
+            : e.movimientoBodega
+            ? ' <span class="badge badge--verde" title="Movimiento entre la bodega y el punto de venta: cuenta en el cruce">📦→🛒</span>'
+            : '') +
           (e.observacion ? '<br><span class="tenue">' + U.esc(e.observacion) + '</span>' : '') + '</td>' +
           '<td class="mini">' + U.esc(e.usuarioNombre || '—') +
           '<br><span class="tenue">' + U.hora(e.registrado) + '</span></td>' +
@@ -2233,9 +2280,10 @@ NASCAR.Inventario = (function () {
             ? '<span class="badge badge--gris" title="La generó el sistema al anular la factura ' +
               U.esc(e.factura || '') + ': no se edita ni se elimina">Automática</span>'
             : editable.editable
-            ? (e.loteDespiece || e.trasladoId ? '' : '<button class="btn btn--fantasma btn--xs" data-editar-entrada="' + e.id + '" title="Corregir esta entrada">Editar</button> ') +
+            ? (e.loteDespiece || e.trasladoId || e.movimientoBodega ? '' : '<button class="btn btn--fantasma btn--xs" data-editar-entrada="' + e.id + '" title="Corregir esta entrada">Editar</button> ') +
               '<button class="btn btn--fantasma btn--xs" data-borrar-entrada="' + e.id + '" ' +
-              'title="' + (e.trasladoId ? 'Eliminar el traslado (se deshace en las dos sedes)'
+              'title="' + (e.movimientoBodega ? 'Eliminar el movimiento de bodega completo'
+                : e.trasladoId ? 'Eliminar el traslado (se deshace en las dos sedes)'
                 : e.loteDespiece ? 'Eliminar el despiece completo' : 'Eliminar esta entrada') + '" ' +
               'style="border-color:var(--rojo);color:var(--rojo-claro)">✕</button>'
             : '<span class="badge badge--gris" title="' + U.esc(editable.motivo) + '">Cerrada</span>') +
@@ -2243,6 +2291,265 @@ NASCAR.Inventario = (function () {
         );
       })
       .join('');
+  }
+
+  /* =================================================================
+     BODEGA (migración 75)
+
+     En una sede con bodega, lo comprado entra a la bodega y el cruce sólo
+     ve lo que se SACA para vender: «hoy saqué 50 pollos, hago la cuenta
+     con esos 50, y en bodega me quedan 500». El cuadro muestra por
+     producto: saldo inicial, entradas, traslados, salidas a venta,
+     ajustes de conteo y saldo.
+     ================================================================= */
+  function sedeEntradas() {
+    return S.getSucursal(unidadEntradas()) || {};
+  }
+
+  function pintarBodega() {
+    if (!ent || !ent.raiz) return;
+    const caja = ent.raiz.querySelector('#enBodega');
+    if (!caja) return;
+    const sede = sedeEntradas();
+    if (!sede.usaBodega) {
+      caja.hidden = true;
+      caja.innerHTML = '';
+      return;
+    }
+    const A = NASCAR.Auth;
+    let filas;
+    try {
+      filas = S.getBodega(sede.id, ent.bodDesde, ent.bodHasta);
+    } catch (err) {
+      caja.hidden = false;
+      caja.innerHTML = '<div class="caja mb-24"><h3>📦 Bodega</h3><p class="rojo mini">' + U.esc(err.message) + '</p></div>';
+      return;
+    }
+    const conMovimiento = filas.filter((f) => f.inicial || f.entradas || f.traslados || f.salidas || f.ajustes || f.saldo);
+    const visibles = ent.bodTodos ? filas : conMovimiento;
+    const total = (k) => filas.reduce((s, f) => s + f[k], 0);
+    const num = (v, signo) => (v ? (signo && v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v) : '<span class="tenue">0</span>');
+    const unDia = ent.bodDesde === ent.bodHasta;
+
+    caja.hidden = false;
+    caja.innerHTML =
+      '<div class="caja mb-24" style="border-color:var(--azul, #3b82f6)">' +
+      '<div class="fila" style="justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">' +
+      '<div><h3 style="margin-bottom:4px">📦 Bodega · ' + U.esc(sede.nombre) + '</h3>' +
+      '<p class="mini tenue" style="margin:0">Las compras entran aquí. El cierre y el cruce cuentan sólo ' +
+      'lo que <b>sacas para vender</b>.</p></div>' +
+      '<div class="fila" style="gap:8px;flex-wrap:wrap">' +
+      '<button class="btn btn--rojo btn--sm" data-bod-sacar>⬆ Sacar para vender</button>' +
+      '<button class="btn btn--fantasma btn--sm" data-bod-devolver>⬇ Devolver a bodega</button>' +
+      (!A || A.puede('stock')
+        ? '<button class="btn btn--fantasma btn--sm" data-bod-contar title="El primer día es el saldo inicial">🔢 Contar bodega</button>'
+        : '') +
+      '</div></div>' +
+      '<div class="fila" style="gap:12px;margin:14px 0 8px;flex-wrap:wrap;align-items:flex-end">' +
+      '<label class="campo" style="margin:0"><span>Desde</span><input class="input" type="date" data-bod-desde value="' + ent.bodDesde + '"></label>' +
+      '<label class="campo" style="margin:0"><span>Hasta</span><input class="input" type="date" data-bod-hasta value="' + ent.bodHasta + '"></label>' +
+      '<span class="mini tenue">' + (unDia ? 'Jornada del ' + fechaCorta(ent.bodDesde) : 'Del ' + fechaCorta(ent.bodDesde) + ' al ' + fechaCorta(ent.bodHasta)) +
+      ' · saldo inicial = lo que había antes</span></div>' +
+      (conMovimiento.length || ent.bodTodos
+        ? '<div class="tabla-wrap"><table class="tabla"><thead><tr>' +
+          '<th>CD</th><th>Producto</th><th class="col-num">Saldo inicial</th><th class="col-num">Entradas</th>' +
+          '<th class="col-num">Traslados</th><th class="col-num">Salidas a venta</th><th class="col-num">Ajustes</th>' +
+          '<th class="col-num">Saldo</th></tr></thead><tbody>' +
+          visibles.map(function (f) {
+            return '<tr><td class="mono">' + U.esc(f.codigo) + '</td>' +
+              '<td>' + U.esc(f.nombre) + ' <span class="mini tenue">' + iconoArea(f.area) + '</span></td>' +
+              '<td class="col-num">' + num(f.inicial) + '</td>' +
+              '<td class="col-num verde">' + num(f.entradas, true) + '</td>' +
+              '<td class="col-num">' + num(f.traslados, true) + '</td>' +
+              '<td class="col-num' + (f.salidas ? ' ambar' : '') + '">' + (f.salidas ? (f.salidas > 0 ? '−' : '+') + Math.abs(f.salidas) : '<span class="tenue">0</span>') + '</td>' +
+              '<td class="col-num">' + num(f.ajustes, true) + '</td>' +
+              '<td class="col-num"><b' + (f.saldo < 0 ? ' class="rojo"' : '') + '>' + f.saldo + '</b></td></tr>';
+          }).join('') +
+          '</tbody><tfoot><tr><td></td><td><b>Total</b></td>' +
+          ['inicial', 'entradas', 'traslados', 'salidas', 'ajustes', 'saldo'].map(function (k) {
+            return '<td class="col-num"><b>' + total(k) + '</b></td>';
+          }).join('') + '</tr></tfoot></table></div>'
+        : '<div class="vacio" style="border:0;padding:12px"><div class="vacio__ico">📦</div>' +
+          '<h3>La bodega está vacía</h3><p class="mini">Empieza con <b>🔢 Contar bodega</b>: escribe lo que hay ' +
+          'guardado hoy (ese es el saldo inicial). Desde ahí, cada compra suma y cada salida a venta resta.</p></div>') +
+      (filas.length > conMovimiento.length || ent.bodTodos
+        ? '<button class="btn btn--fantasma btn--xs mt-16" data-bod-todos>' +
+          (ent.bodTodos ? 'Ver sólo los que tienen movimiento' : 'Ver todos los productos (' + filas.length + ')') + '</button>'
+        : '') +
+      '</div>';
+  }
+
+  /* Sacar para vender o devolver: un producto o un despiece (50 pollos
+     enteros salen como 100 pechugas, 100 alas…). */
+  function abrirMoverBodega(sentido) {
+    const A = NASCAR.Auth;
+    if (A && !A.exigir('entradas')) return;
+    const sede = sedeEntradas();
+    const sacar = sentido !== 'devolver';
+    const hoyOp = S.hoyOperativo();
+    let saldos = {};
+    try {
+      S.getBodega(sede.id, hoyOp, hoyOp).forEach((f) => (saldos[f.codigo] = f.saldo));
+    } catch (err) {
+      saldos = {};
+    }
+    const productos = S.getProductosInventario({ sucursalId: sede.id });
+    const despieces = S.getDespieces ? S.getDespieces() : [];
+    const opciones =
+      productos.map((p) => '<option value="' + p.codigo + '">' + U.esc(p.nombre) + ' · ' + p.codigo +
+        (sacar ? ' (bodega: ' + (saldos[p.codigo] || 0) + ')' : '') + '</option>').join('') +
+      (despieces.length
+        ? '<optgroup label="🍗 Despieces · salen como sus presas">' +
+          despieces.map((d) => '<option value="dsp:' + d.id + '">🍗 ' + U.esc(d.nombre) + '</option>').join('') + '</optgroup>'
+        : '');
+
+    const m = U.modal({
+      titulo: sacar ? '⬆ Sacar de bodega para vender' : '⬇ Devolver a bodega',
+      ancho: 520,
+      contenido:
+        '<p class="mini tenue" style="margin-top:0">' +
+        (sacar
+          ? 'Lo que saques baja en la bodega y <b>entra al punto de venta</b>: es lo que cuenta el cierre de esta jornada.'
+          : 'Lo que no se vendió y vuelve a guardarse: sube en la bodega y <b>sale del punto de venta</b>.') + '</p>' +
+        '<div class="rejilla-2">' +
+        '<label class="campo"><span>Jornada <i class="req">*</i></span><input class="input" type="date" id="bmFecha" value="' + hoyOp + '"></label>' +
+        '<label class="campo"><span>Cantidad <i class="req">*</i></span><input class="input" type="number" min="1" step="1" id="bmCantidad" placeholder="Ej. 50"></label>' +
+        '</div>' +
+        '<label class="campo"><span>Producto <i class="req">*</i></span><select class="select" id="bmProducto">' + opciones + '</select></label>' +
+        '<p class="mini" id="bmDetalle" style="margin:-4px 0 10px"></p>' +
+        '<label class="campo"><span>Observación</span><input class="input" id="bmObs" placeholder="Turno, quién lo recibe…"></label>' +
+        '<div class="fila fila--fin" style="margin-top:12px">' +
+        '<button class="btn btn--fantasma" id="bmNo">Cancelar</button>' +
+        '<button class="btn btn--rojo" id="bmSi">' + (sacar ? 'Sacar para vender' : 'Devolver a bodega') + '</button></div>',
+    });
+    const $m = (q) => U.$(q, m.raiz);
+
+    function detalle() {
+      const v = $m('#bmProducto').value || '';
+      const n = Number($m('#bmCantidad').value);
+      const veces = isFinite(n) && n > 0 && Math.floor(n) === n ? n : 0;
+      let html;
+      if (v.indexOf('dsp:') === 0) {
+        const d = despieces.find((x) => x.id === v.slice(4));
+        html = '🍗 ' + (veces || 1) + ' × ' + U.esc(d ? d.nombre : '') + ' = ' +
+          ((d && d.componentes) || []).map(function (c) {
+            const hay = saldos[c.codigo] || 0;
+            const pide = c.cantidad * (veces || 1);
+            return '<b' + (sacar && pide > hay ? ' class="rojo"' : '') + '>' + pide + '</b> ' + U.esc(c.nombre) +
+              (sacar ? ' <span class="tenue">(hay ' + hay + ')</span>' : '');
+          }).join(' · ');
+      } else {
+        const hay = saldos[v] || 0;
+        html = 'En bodega hay <b>' + hay + '</b>' +
+          (veces ? ' → quedarán <b' + (sacar && veces > hay ? ' class="rojo"' : '') + '>' + (sacar ? hay - veces : hay + veces) + '</b>' : '');
+      }
+      $m('#bmDetalle').innerHTML = html;
+    }
+    $m('#bmProducto').addEventListener('change', detalle);
+    $m('#bmCantidad').addEventListener('input', detalle);
+    detalle();
+    $m('#bmNo').onclick = m.cerrar;
+    $m('#bmSi').onclick = function () {
+      const v = $m('#bmProducto').value || '';
+      const f = firmaEntrada();
+      let r;
+      try {
+        r = S.moverBodega({
+          sucursalId: sede.id,
+          fecha: $m('#bmFecha').value,
+          sentido: sacar ? 'sacar' : 'devolver',
+          codigo: v.indexOf('dsp:') === 0 ? null : v,
+          despieceId: v.indexOf('dsp:') === 0 ? v.slice(4) : null,
+          cantidad: $m('#bmCantidad').value,
+          observacion: $m('#bmObs').value.trim(),
+          usuarioId: f.usuarioId,
+          usuarioNombre: f.usuarioNombre,
+          rolUsuario: f.rol,
+        });
+      } catch (err) {
+        return U.toast(err.message || 'No se pudo mover.', 'error');
+      }
+      m.cerrar();
+      const venta = (r.entradas || []).filter((x) => !x.enBodega);
+      U.toast((sacar ? 'Sacado para vender: ' : 'Devuelto a bodega: ') +
+        venta.map((x) => Math.abs(x.cantidad) + ' ' + x.nombre).join(', ') + '.');
+      pintarEntradas();
+      refrescarPanel();
+    };
+    setTimeout(() => $m('#bmCantidad').focus(), 50);
+  }
+
+  /* Contar la bodega: se escribe lo que hay y el sistema ajusta la
+     diferencia. El primer día, esto es el saldo inicial. */
+  function abrirContarBodega() {
+    const A = NASCAR.Auth;
+    if (A && !A.exigir('stock')) return;
+    const sede = sedeEntradas();
+    const hoyOp = S.hoyOperativo();
+    let filas;
+    try {
+      filas = S.getBodega(sede.id, hoyOp, hoyOp);
+    } catch (err) {
+      return U.toast(err.message, 'error');
+    }
+    const m = U.modal({
+      titulo: '🔢 Contar bodega · ' + sede.nombre,
+      ancho: 640,
+      contenido:
+        '<p class="mini tenue" style="margin-top:0">Escribe lo que hay <b>guardado en bodega</b> (no lo que está para ' +
+        'vender). Lo que dejes en blanco no se toca. Si es el primer conteo, éste queda como <b>saldo inicial</b>.</p>' +
+        '<div class="rejilla-2"><label class="campo"><span>Jornada del conteo</span>' +
+        '<input class="input" type="date" id="bcFecha" value="' + hoyOp + '"></label>' +
+        '<label class="campo"><span>Buscar</span><input class="input" id="bcBuscar" placeholder="Pollo, papa…"></label></div>' +
+        '<div class="tabla-wrap" style="max-height:46vh;overflow:auto"><table class="tabla"><thead><tr>' +
+        '<th>Producto</th><th class="col-num">Sistema</th><th class="col-num" style="width:120px">Contado</th></tr></thead><tbody>' +
+        filas.map(function (f) {
+          return '<tr data-bc-fila="' + U.esc((f.nombre + ' ' + f.codigo).toLowerCase()) + '">' +
+            '<td>' + U.esc(f.nombre) + ' <span class="mini tenue mono">' + U.esc(f.codigo) + '</span></td>' +
+            '<td class="col-num">' + f.saldo + '</td>' +
+            '<td><input class="input num derecha" type="number" min="0" step="1" data-bc-codigo="' + U.esc(f.codigo) + '" style="width:110px"></td></tr>';
+        }).join('') +
+        '</tbody></table></div>' +
+        '<label class="campo" style="margin-top:10px"><span>Observación</span><input class="input" id="bcObs" placeholder="Quién contó…"></label>' +
+        '<div class="fila fila--fin" style="margin-top:12px">' +
+        '<button class="btn btn--fantasma" id="bcNo">Cancelar</button>' +
+        '<button class="btn btn--rojo" id="bcSi">Guardar conteo</button></div>',
+    });
+    const $m = (q) => U.$(q, m.raiz);
+    $m('#bcBuscar').addEventListener('input', function () {
+      const q = this.value.trim().toLowerCase();
+      m.raiz.querySelectorAll('[data-bc-fila]').forEach(function (tr) {
+        tr.hidden = !!q && tr.dataset.bcFila.indexOf(q) < 0;
+      });
+    });
+    $m('#bcNo').onclick = m.cerrar;
+    $m('#bcSi').onclick = function () {
+      const conteos = Array.from(m.raiz.querySelectorAll('[data-bc-codigo]'))
+        .filter((i) => i.value !== '')
+        .map((i) => ({ codigo: i.dataset.bcCodigo, cantidad: i.value }));
+      if (!conteos.length) return U.toast('Escribe lo contado de al menos un producto.', 'error');
+      const f = firmaEntrada();
+      let r;
+      try {
+        r = S.contarBodega({
+          sucursalId: sede.id,
+          fecha: $m('#bcFecha').value,
+          conteos: conteos,
+          observacion: $m('#bcObs').value.trim(),
+          usuarioId: f.usuarioId,
+          usuarioNombre: f.usuarioNombre,
+          rolUsuario: f.rol,
+        });
+      } catch (err) {
+        return U.toast(err.message || 'No se pudo guardar el conteo.', 'error');
+      }
+      m.cerrar();
+      U.toast(r.ajustados
+        ? 'Conteo guardado: ' + r.ajustados + (r.ajustados === 1 ? ' producto ajustado.' : ' productos ajustados.')
+        : 'Conteo guardado: la bodega ya cuadraba, no hubo que ajustar nada.');
+      pintarEntradas();
+      refrescarPanel();
+    };
   }
 
   /* =================================================================

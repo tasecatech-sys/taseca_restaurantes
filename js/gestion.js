@@ -1594,6 +1594,32 @@ NASCAR.Gestion = (function () {
         );
       }
 
+      /* (75) Bodega por sede */
+      const bd = e.target.closest('[data-bodega-suc]');
+      if (bd) {
+        if (!A.exigir('config_sucursales')) return;
+        const s = S.getSucursal(Number(bd.dataset.bodegaSuc));
+        const activar = !s.usaBodega;
+        return U.confirmar(
+          activar
+            ? 'Activar la bodega en ' + s.nombre + ': desde ahora cada COMPRA entra a la bodega y no al punto de venta. ' +
+              'Para vender, se saca de bodega (Entradas → 📦 Bodega → «Sacar para vender») y sólo eso cuenta en el cierre ' +
+              'y en el cruce. El primer día, cuenta la bodega (🔢 Contar bodega): ese es el saldo inicial.'
+            : 'Quitar la bodega en ' + s.nombre + ': las compras nuevas vuelven a entrar directo al punto de venta. ' +
+              'Lo que ya se registró en bodega se conserva.',
+          function () {
+            try {
+              S.configurarBodega(s.id, activar);
+            } catch (err) {
+              return U.toast(err.message, 'error');
+            }
+            U.toast(activar ? 'Bodega activada en ' + s.nombre + '.' : 'Bodega quitada en ' + s.nombre + '.');
+            avisarCambio();
+          },
+          activar ? 'Sí, activar bodega' : 'Sí, quitarla'
+        );
+      }
+
       const nf = e.target.closest('[data-numeracion-suc]');
       if (nf) {
         if (!A.exigir('config_sucursales')) return;
@@ -1944,6 +1970,10 @@ NASCAR.Gestion = (function () {
           (s.cajonMonedero
             ? '<b class="verde">activo</b> <span class="mini tenue">(al cobrar en efectivo sale el comprobante y se abre el cajón)</span>'
             : '<span class="tenue">no tiene</span>') + '</span></div>' +
+          '<div class="dato"><span class="dato__ico">📦</span><span>Bodega: ' +
+          (s.usaBodega
+            ? '<b class="verde">activa</b> <span class="mini tenue">(las compras entran a bodega; el cruce cuenta lo que se saca)</span>'
+            : '<span class="tenue">no usa</span>') + '</span></div>' +
           '<div class="dato"><span class="dato__ico">🧾</span><span>Numeración de facturas: ' +
           (s.prefijoFactura
             ? '<b class="verde">propia</b> <span class="mini tenue">(' + U.esc(s.prefijoFactura) + '-00001, ' +
@@ -1980,6 +2010,8 @@ NASCAR.Gestion = (function () {
               '<button class="btn btn--fantasma btn--xs" data-cajon-suc="' + s.id + '">💵 ' +
               (s.cajonMonedero ? 'Quitar cajón' : 'Tiene cajón') + '</button>' +
               '<button class="btn btn--fantasma btn--xs" data-numeracion-suc="' + s.id + '">🧾 Numeración</button>' +
+              '<button class="btn btn--fantasma btn--xs" data-bodega-suc="' + s.id + '">📦 ' +
+              (s.usaBodega ? 'Quitar bodega' : 'Usar bodega') + '</button>' +
               (inactiva
                 ? ''
                 : '<button class="btn btn--fantasma btn--xs" data-domicilio-suc="' + s.id + '">🛵 ' +

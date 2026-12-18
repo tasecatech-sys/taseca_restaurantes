@@ -167,6 +167,7 @@ PARTES = [
     # Parcha rest.empresas; usa cron (Supabase).
     ('73_entregar_desde_caja_y_automatico.sql', 'La caja confirma la entrega y lo de ayer se cierra solo'),
     ('74_maximo_solo_domicilio.sql',          'El máximo por producto es sólo de los domicilios'),
+    ('75_bodega.sql',                         'Bodega por sede: las compras entran a bodega y el cruce cuenta lo que se saca'),
 ]
 
 CABECERA = '''/* ============================================================================
